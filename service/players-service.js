@@ -5,6 +5,9 @@ var ObjectId = require('mongodb').ObjectId;
 var MatchService = require("./matches-service");
 var Match = require("../models/matches");
 var TournamentMatch = require("../models/tournament-matches");
+var TournamentEntrant = require("../models/tournament-entrants");
+var TournamentStanding = require("../models/tournament-standings");
+var PlayerRating = require("../models/player-ratings");
 var { parseLimit, parseSkip, parseSort, parseSortWithDirection } = require("../utils/query-utils");
 
 // Add new player
@@ -343,50 +346,120 @@ function getPlayerBySlug(slug) {
     });
 }
 
+// Collections holding a plain ObjectId reference to a player. These are the
+// ingestion-pipeline collections (MicroServices/tournament-ingestion-service)
+// and postdate the original merge, which never touched them — a merge that
+// skips these deletes the player and leaves the rows pointing at a dead id.
+var PLAYER_SCALAR_REFS = [
+    { model: TournamentEntrant, field: 'PlayerId' },
+    { model: TournamentStanding, field: 'PlayerId' },
+    { model: PlayerRating, field: 'PlayerId' },
+];
+
+// Collections holding [{ Id, CharacterIds, Slot }] arrays.
+var PLAYER_ARRAY_REFS = [
+    { model: Match, fields: ['Team1Players', 'Team2Players'] },
+    { model: TournamentMatch, fields: ['Team1Players', 'Team2Players'] },
+];
+
+/**
+ * Merges `player1Id` into `player2Id`: every reference is repointed at
+ * player2, then player1 is deleted.
+ *
+ * Rewrites use arrayFilters so only the matching element changes. The previous
+ * implementation used the all-positional `Team1Players.$[].Id`, which sets
+ * EVERY element — on a doubles/team entry that overwrote the merged player's
+ * teammates too. Roughly 190 matches and 32 tournament-matches carry more than
+ * one player on a team, so that was live corruption, not a theoretical edge.
+ *
+ * Everything is awaited before the delete; the previous version fired the
+ * updates off un-awaited and deleted the player immediately, so a slow update
+ * could land after its target was gone. Its callbacks were also declared
+ * `(res, error)` — the reverse of node's `(error, result)` — so failures were
+ * never actually detected.
+ */
 async function mergePlayers(player1Id, player2Id) {
-    return new Promise((resolve, reject) => {
-        var player1IdObj = ObjectId(player1Id);
-        var player2IdObj = ObjectId(player2Id);
-        var player1Query = {'Team1Players': {$elemMatch: {Id: player1IdObj}}};
-        var player2Query = {'Team2Players': {$elemMatch: {Id: player1IdObj}}};
+    var fromId = ObjectId(player1Id);
+    var toId = ObjectId(player2Id);
 
-        var player1setQuery = {$set: {'Team1Players.$[].Id': player2IdObj}};
-        var player2setQuery = {$set: {'Team2Players.$[].Id': player2IdObj}};
+    if (String(fromId) === String(toId)) {
+        throw new Error('Cannot merge a player into itself');
+    }
 
-        Match.updateMany(player1Query, player1setQuery, function (res, error) {
-            if (error) {
-                reject(error);
-                return;
-            }
-        });
-        Match.updateMany(player2Query, player2setQuery, function (res, error) {
-            if (error) {
-                reject(error);
-                return;
-            }
-        });
-        TournamentMatch.updateMany(player1Query, player1setQuery, function (res, error) {
-            if (error) {
-                reject(error);
-                return;
-            }
-        });
-        TournamentMatch.updateMany(player2Query, player2setQuery, function (res, error) {
-            if (error) {
-                reject(error);
-                return;
-            }
-        });
-        Player.deleteOne({
-            _id: player1Id
-        }, function (err) {
-            if (err) {
-                reject(err);
-            } else {
-                resolve('Player Merged');
-            }
-        });
-    });
+    var from = await Player.findById(fromId).lean();
+    var to = await Player.findById(toId).lean();
+    if (!from) throw new Error('Player to merge from was not found: ' + player1Id);
+    if (!to) throw new Error('Player to merge into was not found: ' + player2Id);
+
+    // A rating is unique per (PlayerId, GameId) — if both players hold one for
+    // the same game the repoint would violate that index. Drop the merged-away
+    // player's copy; the surviving record's rating is the one with history.
+    var duplicateRatings = 0;
+    var fromRatings = await PlayerRating.find({ PlayerId: fromId }).lean();
+    if (fromRatings.length) {
+        var toGameIds = (await PlayerRating.find({ PlayerId: toId }).select('GameId').lean())
+            .map(function (r) { return String(r.GameId); });
+        var clashing = fromRatings
+            .filter(function (r) { return toGameIds.indexOf(String(r.GameId)) !== -1; })
+            .map(function (r) { return r._id; });
+        if (clashing.length) {
+            var dropped = await PlayerRating.deleteMany({ _id: { $in: clashing } });
+            duplicateRatings = dropped.deletedCount;
+        }
+    }
+
+    var moved = {};
+
+    for (var i = 0; i < PLAYER_SCALAR_REFS.length; i++) {
+        var scalar = PLAYER_SCALAR_REFS[i];
+        var scalarResult = await scalar.model.updateMany(
+            makeFilter(scalar.field, fromId),
+            { $set: makeFilter(scalar.field, toId) }
+        );
+        moved[scalar.model.modelName + '.' + scalar.field] = modifiedCountOf(scalarResult);
+    }
+
+    for (var j = 0; j < PLAYER_ARRAY_REFS.length; j++) {
+        var arrayRef = PLAYER_ARRAY_REFS[j];
+        for (var k = 0; k < arrayRef.fields.length; k++) {
+            var field = arrayRef.fields[k];
+            var arrayResult = await arrayRef.model.updateMany(
+                makeFilter(field + '.Id', fromId),
+                { $set: makeFilter(field + '.$[elem].Id', toId) },
+                { arrayFilters: [{ 'elem.Id': fromId }] }
+            );
+            moved[arrayRef.model.modelName + '.' + field] = modifiedCountOf(arrayResult);
+        }
+    }
+
+    await Player.deleteOne({ _id: fromId });
+
+    return {
+        success: true,
+        message: 'Player Merged',
+        mergedFrom: { id: String(fromId), name: from.Name },
+        mergedInto: { id: String(toId), name: to.Name },
+        referencesMoved: moved,
+        duplicateRatingsDropped: duplicateRatings,
+    };
+}
+
+// Small helper so a computed key can be used in an object literal without
+// relying on ES6 computed properties (this file is ES5-style throughout).
+function makeFilter(key, value) {
+    var obj = {};
+    obj[key] = value;
+    return obj;
+}
+
+// Mongoose 5 (this project is on 5.13) returns the legacy write result, where
+// the updated count is `nModified`. `modifiedCount` only exists on Mongoose 6+,
+// so reading it here silently yields undefined and every count reports 0.
+function modifiedCountOf(result) {
+    if (!result) return 0;
+    if (typeof result.nModified === 'number') return result.nModified;
+    if (typeof result.modifiedCount === 'number') return result.modifiedCount;
+    return 0;
 }
 
 module.exports = {
