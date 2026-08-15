@@ -15,6 +15,42 @@ var mongoose = require("mongoose");
 var Schema = mongoose.Schema;
 const ObjectId = Schema.Types.ObjectId;
 
+// Declared as real sub-schemas rather than an inline `type: { ... }` object.
+// Written that way, Mongoose resolves the whole thing to Mixed: `type: ObjectId`
+// never casts (TournamentId persisted as a string) and `ref` carries no
+// metadata, so populate() silently returned null for every event. Sub-schemas
+// give both real casting and a working ref.
+var SeasonBreakdownEventSchema = new Schema({
+  TournamentId: { type: ObjectId, ref: 'Tournaments' },
+  Tier: { type: Number },
+  TierWeight: { type: Number },
+  QualifiedAttendees: { type: Number },
+  FieldFactor: { type: Number },
+  AvgResultWeight: { type: Number },
+  Wins: { type: Number },
+  Losses: { type: Number },
+  Outplacements: { type: Number },
+  CountedResults: { type: Number },
+  TotalResults: { type: Number },
+  PerformanceScore: { type: Number },
+  EventWeight: { type: Number },
+  Underperformed: { type: Boolean },
+}, { _id: false });
+
+// How a score was computed, recorded by the engine's post-convergence pass so
+// the UI can show WHY a player sits where they do — the season score is an
+// iterative opponent-strength solve, so the number alone explains nothing.
+var SeasonBreakdownSchema = new Schema({
+  NeutralScore: { type: Number },
+  RawSeasonScore: { type: Number },
+  AttendanceFactor: { type: Number },
+  TypicalAttendance: { type: Number },
+  AttendanceAdjustedScore: { type: Number },
+  ConvergedScore: { type: Number },
+  FinalScore: { type: Number },
+  Events: [SeasonBreakdownEventSchema],
+}, { _id: false });
+
 var SeasonPowerRankingSchema = new Schema({
   IdentityKey: { type: String, required: true, index: true },
   PlayerId: { type: ObjectId, ref: 'Players', default: null, index: true },
@@ -29,41 +65,7 @@ var SeasonPowerRankingSchema = new Schema({
   TournamentsAttended: { type: Number, required: true },
 
 
-  // How this score was computed, recorded by the engine's post-convergence
-  // pass so the UI can show WHY a player sits where they do — the season
-  // score is an iterative opponent-strength solve, so the number alone
-  // explains nothing. `_id: false` throughout: these are plain value objects,
-  // never queried on their own.
-  Breakdown: {
-    type: {
-      _id: false,
-      NeutralScore: Number,
-      RawSeasonScore: Number,
-      AttendanceFactor: Number,
-      TypicalAttendance: Number,
-      AttendanceAdjustedScore: Number,
-      ConvergedScore: Number,
-      FinalScore: Number,
-      Events: [{
-        _id: false,
-        TournamentId: { type: ObjectId, ref: 'Tournaments' },
-        Tier: Number,
-        TierWeight: Number,
-        QualifiedAttendees: Number,
-        FieldFactor: Number,
-        AvgResultWeight: Number,
-        Wins: Number,
-        Losses: Number,
-        Outplacements: Number,
-        CountedResults: Number,
-        TotalResults: Number,
-        PerformanceScore: Number,
-        EventWeight: Number,
-        Underperformed: Boolean,
-      }],
-    },
-    default: null,
-  },
+  Breakdown: { type: SeasonBreakdownSchema, default: null },
 
   Iterations: { type: Number },
   Converged: { type: Boolean },
