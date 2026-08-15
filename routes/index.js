@@ -38,6 +38,7 @@ const autostreamRoutes = require('./autostream');
 const ogRoutes = require('./og');
 const twitterVideoRoutes = require('./twitter-video');
 const playerRatingsRoutes = require('./player-ratings');
+const entrantLinksRoutes = require('./entrant-links');
 const seasonPowerRankingsRoutes = require('./season-power-rankings');
 const playerTournamentHistoryRoutes = require('./player-tournament-history');
 
@@ -77,6 +78,7 @@ router.use('/', autostreamRoutes);
 router.use('/', ogRoutes);
 router.use('/', twitterVideoRoutes);
 router.use('/', playerRatingsRoutes);
+router.use('/', entrantLinksRoutes);
 router.use('/', seasonPowerRankingsRoutes);
 router.use('/', playerTournamentHistoryRoutes);
 
