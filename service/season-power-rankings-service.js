@@ -44,6 +44,9 @@ function getSeasonLeaderboard(gameId, season, options) {
                 .skip(skip)
                 .limit(limit)
                 .populate('PlayerId', 'Name ImageUrl Slug')
+                // Breakdown.Events carries raw tournament ids; populate the
+                // names so the UI can say "CEO 2026" instead of an ObjectId.
+                .populate('Breakdown.Events.TournamentId', 'Name EventDate Tier')
                 .lean(),
             SeasonPowerRanking.countDocuments({ GameId: gameIdObj, Season: seasonYear }),
         ])

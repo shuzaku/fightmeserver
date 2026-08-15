@@ -28,6 +28,43 @@ var SeasonPowerRankingSchema = new Schema({
   Rank: { type: Number, required: true },
   TournamentsAttended: { type: Number, required: true },
 
+
+  // How this score was computed, recorded by the engine's post-convergence
+  // pass so the UI can show WHY a player sits where they do — the season
+  // score is an iterative opponent-strength solve, so the number alone
+  // explains nothing. `_id: false` throughout: these are plain value objects,
+  // never queried on their own.
+  Breakdown: {
+    type: {
+      _id: false,
+      NeutralScore: Number,
+      RawSeasonScore: Number,
+      AttendanceFactor: Number,
+      TypicalAttendance: Number,
+      AttendanceAdjustedScore: Number,
+      ConvergedScore: Number,
+      FinalScore: Number,
+      Events: [{
+        _id: false,
+        TournamentId: { type: ObjectId, ref: 'Tournaments' },
+        Tier: Number,
+        TierWeight: Number,
+        QualifiedAttendees: Number,
+        FieldFactor: Number,
+        AvgResultWeight: Number,
+        Wins: Number,
+        Losses: Number,
+        Outplacements: Number,
+        CountedResults: Number,
+        TotalResults: Number,
+        PerformanceScore: Number,
+        EventWeight: Number,
+        Underperformed: Boolean,
+      }],
+    },
+    default: null,
+  },
+
   Iterations: { type: Number },
   Converged: { type: Boolean },
   ComputedAt: { type: Date },
