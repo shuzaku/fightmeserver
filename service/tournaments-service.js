@@ -271,12 +271,28 @@ var GAME_POPULATE = [
     { path: 'GameId', select: GAME_POPULATE_FIELDS },
 ];
 
-// Search tournaments with real filters (game, tier, date range, location, name, finished state)
+// SyncStatus values that mean the ingestion pipeline actually pulled the event,
+// as opposed to only discovering it or failing to match it. Mirrors the list the
+// UI's dedupe helper uses when ranking which record of a group to link to.
+var SYNCED_STATUSES = ['synced', 'liquipedia-synced'];
+
+// Query params arrive as strings. Only an explicit true turns a filter on —
+// anything else (absent, 'false', '') means "don't narrow on this".
+function isTrue(value) {
+    return value === true || value === 'true' || value === '1';
+}
+
+// Search tournaments with real filters (game, tier, date range, location, name,
+// finished state, and the data-completeness flags hydrated/hasBracket/hasPlacements)
 function searchTournaments(queryParams) {
     queryParams = queryParams || {};
     return new Promise((resolve, reject) => {
         try {
             var filter = {};
+            // Game and bracket-link each need their own $or, and a bare
+            // filter.$or would let the second overwrite the first — collect
+            // them and apply as $and at the end.
+            var andConditions = [];
 
             if (queryParams.game) {
                 var gameIds = String(queryParams.game).split(',').map(function (g) {
@@ -286,10 +302,12 @@ function searchTournaments(queryParams) {
                 // tournaments) or the single GameId set by the auto-ingestion pipeline —
                 // most ingested tournaments only reliably have the latter until the
                 // Games array backfill has been run (see backfill-game-id.js --fix-games).
-                filter.$or = [
-                    { Games: gameIds.length > 1 ? { $in: gameIds } : gameIds[0] },
-                    { GameId: gameIds.length > 1 ? { $in: gameIds } : gameIds[0] },
-                ];
+                andConditions.push({
+                    $or: [
+                        { Games: gameIds.length > 1 ? { $in: gameIds } : gameIds[0] },
+                        { GameId: gameIds.length > 1 ? { $in: gameIds } : gameIds[0] },
+                    ],
+                });
             }
 
             if (queryParams.tier) {
@@ -321,6 +339,29 @@ function searchTournaments(queryParams) {
                 if (dateTo && !isNaN(dateTo)) filter.EventDate.$lte = dateTo;
             }
 
+            // "Hydrated": the ingestion pipeline reports it actually pulled the
+            // event, rather than only discovering or failing to match it.
+            if (isTrue(queryParams.hydrated)) {
+                filter.SyncStatus = { $in: SYNCED_STATUSES };
+            }
+
+            // "Has bracket": somewhere to link to. Manually-entered tournaments
+            // carry BracketUrl; auto-ingested ones set StartggSlug or
+            // LiquipediaUrl instead, so any of the three counts.
+            if (isTrue(queryParams.hasBracket)) {
+                andConditions.push({
+                    $or: [
+                        { BracketUrl: { $exists: true, $nin: [null, ''] } },
+                        { StartggSlug: { $exists: true, $nin: [null, ''] } },
+                        { LiquipediaUrl: { $exists: true, $nin: [null, ''] } },
+                    ],
+                });
+            }
+
+            if (andConditions.length) {
+                filter.$and = andConditions;
+            }
+
             var page = Math.max(1, parseInt(queryParams.page, 10) || 1);
             var limit = Math.min(100, Math.max(1, parseInt(queryParams.limit, 10) || 20));
             var skip = (page - 1) * limit;
@@ -331,31 +372,51 @@ function searchTournaments(queryParams) {
             var sortParameter = {};
             sortParameter[sortProperty] = sortDirection;
 
-            Tournament.countDocuments(filter, function (countErr, total) {
-                if (countErr) {
-                    reject(countErr);
-                    return;
-                }
+            function runQuery() {
+                Tournament.countDocuments(filter, function (countErr, total) {
+                    if (countErr) {
+                        reject(countErr);
+                        return;
+                    }
 
-                Tournament.find(filter, SEARCH_FIELDS)
-                    .populate(GAME_POPULATE)
-                    .sort(sortParameter)
-                    .skip(skip)
-                    .limit(limit)
-                    .exec(function (error, tournaments) {
-                        if (error) {
-                            reject(error);
-                        } else {
-                            resolve({
-                                tournaments: tournaments,
-                                total: total,
-                                page: page,
-                                pageSize: limit,
-                                totalPages: Math.max(1, Math.ceil(total / limit))
-                            });
-                        }
-                    });
-            });
+                    Tournament.find(filter, SEARCH_FIELDS)
+                        .populate(GAME_POPULATE)
+                        .sort(sortParameter)
+                        .skip(skip)
+                        .limit(limit)
+                        .exec(function (error, tournaments) {
+                            if (error) {
+                                reject(error);
+                            } else {
+                                resolve({
+                                    tournaments: tournaments,
+                                    total: total,
+                                    page: page,
+                                    pageSize: limit,
+                                    totalPages: Math.max(1, Math.ceil(total / limit))
+                                });
+                            }
+                        });
+                });
+            }
+
+            // "Has placements": standings are a separate collection, so narrow
+            // by the tournament ids that have any. distinct() is bounded by the
+            // tournament count (a few thousand), not the standings row count,
+            // which keeps this cheaper than a $lookup over the whole collection.
+            if (isTrue(queryParams.hasPlacements)) {
+                TournamentStanding.distinct('TournamentId', {}, function (distinctErr, ids) {
+                    if (distinctErr) {
+                        reject(distinctErr);
+                        return;
+                    }
+                    filter._id = { $in: ids || [] };
+                    runQuery();
+                });
+                return;
+            }
+
+            runQuery();
         } catch (e) {
             reject(e);
         }
