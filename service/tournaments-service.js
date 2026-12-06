@@ -345,23 +345,6 @@ function searchTournaments(queryParams) {
                 filter.SyncStatus = { $in: SYNCED_STATUSES };
             }
 
-            // "Has bracket": somewhere to link to. Manually-entered tournaments
-            // carry BracketUrl; auto-ingested ones set StartggSlug or
-            // LiquipediaUrl instead, so any of the three counts.
-            if (isTrue(queryParams.hasBracket)) {
-                andConditions.push({
-                    $or: [
-                        { BracketUrl: { $exists: true, $nin: [null, ''] } },
-                        { StartggSlug: { $exists: true, $nin: [null, ''] } },
-                        { LiquipediaUrl: { $exists: true, $nin: [null, ''] } },
-                    ],
-                });
-            }
-
-            if (andConditions.length) {
-                filter.$and = andConditions;
-            }
-
             var page = Math.max(1, parseInt(queryParams.page, 10) || 1);
             var limit = Math.min(100, Math.max(1, parseInt(queryParams.limit, 10) || 20));
             var skip = (page - 1) * limit;
@@ -400,23 +383,42 @@ function searchTournaments(queryParams) {
                 });
             }
 
-            // "Has placements": standings are a separate collection, so narrow
-            // by the tournament ids that have any. distinct() is bounded by the
-            // tournament count (a few thousand), not the standings row count,
-            // which keeps this cheaper than a $lookup over the whole collection.
+            // "Has bracket" (we hold the bracket's match data) and "has
+            // placements" (final standings) both live in their own collections,
+            // so each narrows by the tournament ids that have rows there.
+            // distinct() is bounded by the tournament count (a few thousand),
+            // not the row count, which keeps this cheaper than a $lookup over
+            // the whole collection. Each id set goes in as its own $and clause,
+            // so asking for both gives the intersection rather than one
+            // overwriting the other.
+            var idSources = [];
+            if (isTrue(queryParams.hasBracket)) {
+                idSources.push(TournamentSet);
+            }
             if (isTrue(queryParams.hasPlacements)) {
-                TournamentStanding.distinct('TournamentId', {}, function (distinctErr, ids) {
+                idSources.push(TournamentStanding);
+            }
+
+            function resolveIdSources(index) {
+                if (index >= idSources.length) {
+                    if (andConditions.length) {
+                        filter.$and = andConditions;
+                    }
+                    runQuery();
+                    return;
+                }
+
+                idSources[index].distinct('TournamentId', {}, function (distinctErr, ids) {
                     if (distinctErr) {
                         reject(distinctErr);
                         return;
                     }
-                    filter._id = { $in: ids || [] };
-                    runQuery();
+                    andConditions.push({ _id: { $in: ids || [] } });
+                    resolveIdSources(index + 1);
                 });
-                return;
             }
 
-            runQuery();
+            resolveIdSources(0);
         } catch (e) {
             reject(e);
         }
