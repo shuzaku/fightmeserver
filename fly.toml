@@ -26,11 +26,15 @@ primary_region = 'iad'
 # "process is up" from "process can reach Atlas" - the state that used to show
 # up only as 500s on every route.
 #
-# Deliberately NOT an [http_service] check: those gate the proxy, so a failing
-# one stops traffic to the machine. This process also serves the SPA, so a
-# database fault would take the whole site down instead of just the API.
-# "informational" surfaces the state in `fly status` / `fly checks list`
-# without touching routing. Recovery is the app's own watchdog (src/app.js),
+# Deliberately a top-level [checks] entry rather than [http_service.checks].
+# Fly documents this section as the one for "independent health checks that
+# don't affect request routing"; a service check instead gates the proxy. This
+# process serves the SPA as well as the API, so a gating check would let a
+# database fault take the whole site down rather than just the API.
+#
+# Fly does not restart a machine over a failing check, so this is visibility
+# only - `fly status` and `fly checks list`, whose output column carries this
+# endpoint's JSON. Recovery stays with the app's own watchdog (src/app.js),
 # which rebuilds the connection after three failed pings.
 [checks]
   [checks.db]
@@ -41,4 +45,3 @@ primary_region = 'iad'
     grace_period = "30s"
     method = "GET"
     path = "/api/health"
-    kind = "informational"
