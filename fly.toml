@@ -21,3 +21,24 @@ primary_region = 'iad'
   cpu_kind = 'shared'
   cpus = 1
   memory_mb = 1024
+
+# Reports the database connection to Fly, via the endpoint that distinguishes
+# "process is up" from "process can reach Atlas" - the state that used to show
+# up only as 500s on every route.
+#
+# Deliberately NOT an [http_service] check: those gate the proxy, so a failing
+# one stops traffic to the machine. This process also serves the SPA, so a
+# database fault would take the whole site down instead of just the API.
+# "informational" surfaces the state in `fly status` / `fly checks list`
+# without touching routing. Recovery is the app's own watchdog (src/app.js),
+# which rebuilds the connection after three failed pings.
+[checks]
+  [checks.db]
+    type = "http"
+    port = 3000
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+    method = "GET"
+    path = "/api/health"
+    kind = "informational"
