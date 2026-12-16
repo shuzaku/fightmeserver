@@ -1,0 +1,128 @@
+name: API health alert
+
+# Fly surfaces a failing health check in its dashboard but never notifies
+# anyone, and it will not restart a machine over one. This polls the same
+# endpoint from outside Fly, which also covers the case the in-app watchdog
+# cannot report on by definition: the app being down altogether.
+#
+# Schedule-only on purpose. A push to main triggers the Elastic Beanstalk
+# deploy in aws.yml, so this must not hook the push event.
+
+on:
+  schedule:
+    # GitHub delays scheduled runs under load, so read this as "roughly every
+    # 15-20 minutes", not a guarantee. That is deliberately slower than the
+    # app's own watchdog, which rebuilds a dead connection in about two
+    # minutes - the point here is to catch what the watchdog cannot fix.
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: Treat the endpoint as unhealthy, to exercise the alert path
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: api-health-alert
+
+env:
+  HEALTH_URL: https://fighters-edge.com/api/health
+  ISSUE_LABEL: health-alert
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe the health endpoint
+        id: probe
+        run: |
+          # Retry before calling it an outage. A single failed request is far
+          # likelier to be a blip between GitHub and Fly than a real problem,
+          # and an alert that cries wolf every 15 minutes trains you to ignore
+          # the one that matters.
+          healthy=false
+          code=000
+          body=''
+          for attempt in 1 2 3; do
+            code=$(curl -sS -m 15 -o /tmp/health.json -w '%{http_code}' "$HEALTH_URL") || code=000
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ]; then
+              healthy=true
+              break
+            fi
+            echo "attempt $attempt: HTTP $code"
+            if [ "$attempt" -lt 3 ]; then
+              sleep 20
+            fi
+          done
+
+          if [ "${{ github.event.inputs.simulate_failure }}" = "true" ]; then
+            echo 'simulate_failure set - forcing the unhealthy path'
+            healthy=false
+            code=simulated
+            body='{"status":"simulated","note":"manual test of the alert path"}'
+          fi
+
+          echo "healthy=$healthy" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo 'body<<HEALTH_BODY_EOF'
+            printf '%s\n' "$body"
+            echo 'HEALTH_BODY_EOF'
+          } >> "$GITHUB_OUTPUT"
+          echo "result: healthy=$healthy code=$code"
+
+      - name: Raise the alert
+        if: steps.probe.outputs.healthy != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.probe.outputs.code }}
+          BODY: ${{ steps.probe.outputs.body }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create "$ISSUE_LABEL" --color B60205 --description "Automated API health alert" --force
+
+          {
+            echo "\`$HEALTH_URL\` did not return 200 on three attempts."
+            echo
+            echo "Last status: \`$CODE\`"
+            echo
+            echo '```json'
+            printf '%s\n' "$BODY"
+            echo '```'
+            echo
+            echo "[Workflow run]($RUN_URL)"
+            echo
+            echo "A \`degraded\` body means the process is up but cannot reach"
+            echo "MongoDB. The app rebuilds that connection itself after three"
+            echo "failed pings, so if this issue stays open, the recovery is"
+            echo "not working and the machine needs a look."
+          } > alert.md
+
+          number=$(gh issue list --label "$ISSUE_LABEL" --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file alert.md
+            echo "commented on existing alert #$number"
+          else
+            gh issue create --title "API health check failing" --label "$ISSUE_LABEL" --body-file alert.md
+          fi
+
+      - name: Close the alert on recovery
+        if: steps.probe.outputs.healthy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          numbers=$(gh issue list --label "$ISSUE_LABEL" --state open --json number --jq '.[].number' 2>/dev/null || true)
+          for number in $numbers; do
+            gh issue close "$number" --comment "Recovered - \`$HEALTH_URL\` is returning 200 again."
+          done
+
+      - name: Fail the run when unhealthy
+        if: steps.probe.outputs.healthy != 'true'
+        run: |
+          echo "Health check failed. See the open $ISSUE_LABEL issue."
+          exit 1
