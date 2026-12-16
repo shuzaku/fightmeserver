@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 
 const express = require('express')
+const mongoose = require('mongoose')
 const bodyParser = require('body-parser')
 const morgan = require('morgan')
 const cors = require('cors')
@@ -14,13 +15,30 @@ const cors = require('cors')
 let dotenv = require('dotenv');
 dotenv.config();
 
+// Strips the password out of any MongoDB URI before it reaches a log. The
+// driver hands the fully resolved connection string to Node's URL parser,
+// which echoes it back in the DEP0170 deprecation warning, and some driver
+// errors quote it too - so this has to cover warnings and errors alike.
+function redactUris(value) {
+  const text = value && value.stack ? value.stack : String(value);
+  return text.replace(/\b(mongodb(?:\+srv)?:\/\/)[^@\s]*@/gi, '$1<redacted>@');
+}
+
+// Node prints warnings through a listener it installs itself. Replace that
+// listener rather than silencing DEP0170, so every other warning still shows
+// up - just without credentials in it.
+process.removeAllListeners('warning');
+process.on('warning', (warning) => {
+  console.warn(redactUris(warning));
+});
+
 // Handle uncaught exceptions
 process.on('uncaughtException', (err) => {
-  console.error('Uncaught Exception:', err);
+  console.error('Uncaught Exception:', redactUris(err));
 });
 
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+  console.error('Unhandled Rejection at:', promise, 'reason:', redactUris(reason));
 });
 
 const app = express()
@@ -169,6 +187,23 @@ app.use((_req, res, next) => {
 // Intercepts social media bot requests and serves OG-enriched HTML.
 app.use(prerenderMiddleware);
 
+// Reports the database separately from the process. A wedged connection used
+// to be invisible from outside - the server kept answering, every route just
+// returned 500 - so this makes that state checkable directly.
+app.get('/api/health', (_req, res) => {
+  const readyState = mongoose.connection ? mongoose.connection.readyState : 0;
+  const healthy = readyState === 1 && dbLastPingOk;
+  res.status(healthy ? 200 : 503).json({
+    status: healthy ? 'ok' : 'degraded',
+    db: {
+      readyState: readyState,
+      lastPingOk: dbLastPingOk,
+      consecutiveFailures: dbConsecutiveFailures,
+    },
+    uptimeSeconds: Math.round(process.uptime()),
+  });
+});
+
 // Use API routes — prefixed with /api/ to avoid colliding with Vue Router paths
 // e.g. GET /api/match/:id returns JSON; GET /match/:id falls through to the SPA
 app.use('/api', routes);
@@ -193,28 +228,116 @@ if (fs.existsSync(distPath)) {
 // Connect to MongoDB
 const dbUsername = process.env.DB_USERNAME;
 const dbPassword = process.env.DB_PASSWORD;
-var mongoose = require('mongoose');
+
+// Read by /api/health. Declared out here so the endpoint can report on the
+// connection even when credentials are missing and we never dial at all.
+let dbLastPingOk = false;
+let dbConsecutiveFailures = 0;
 
 if (!dbUsername || !dbPassword) {
   console.error('ERROR: DB_USERNAME and DB_PASSWORD environment variables are required!');
 } else {
-  var connectionString  = `mongodb+srv://${dbUsername}:${dbPassword}@cluster0.vdh52.mongodb.net/Fighters-Edge?retryWrites=true`;
+  // Percent-encoded so a password containing @ : / or % cannot corrupt the URI
+  // the next time these credentials are rotated.
+  const connectionString = `mongodb+srv://${encodeURIComponent(dbUsername)}:${encodeURIComponent(dbPassword)}`
+    + '@cluster0.vdh52.mongodb.net/Fighters-Edge?retryWrites=true';
 
-  mongoose.connect(connectionString, {
-    serverSelectionTimeoutMS: 5000,
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
-    useCreateIndex: true,
-    writeConcern: { w: 'majority' }
-  }).catch(err => {
-    console.error('MongoDB connection error:', err.message);
+  const PING_INTERVAL_MS = 30000;
+  const PING_TIMEOUT_MS = 5000;
+  const FAILURES_BEFORE_REBUILD = 3;
+  const REBUILD_COOLDOWN_MS = 60000;
+
+  let rebuilding = false;
+  let lastRebuildAt = 0;
+
+  function connectMongo() {
+    return mongoose.connect(connectionString, {
+      serverSelectionTimeoutMS: 5000,
+      useNewUrlParser: true,
+      useUnifiedTopology: true,
+      useCreateIndex: true,
+      writeConcern: { w: 'majority' }
+    });
+  }
+
+  function pingDb() {
+    const conn = mongoose.connection;
+    if (!conn || conn.readyState !== 1 || !conn.db) {
+      return Promise.reject(new Error('connection not open (readyState ' + (conn ? conn.readyState : 'none') + ')'));
+    }
+    // The ping would eventually reject on its own, but only after server
+    // selection gives up; race it so a wedged topology is spotted promptly.
+    return Promise.race([
+      conn.db.admin().ping(),
+      new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new Error('ping timed out')), PING_TIMEOUT_MS).unref();
+      }),
+    ]);
+  }
+
+  // When Atlas replaces a cluster's nodes - a version upgrade, a tier change,
+  // routine maintenance - the driver can be left holding a topology that
+  // points at servers which no longer exist. Mongoose 5 does not reliably
+  // rebuild it, so every query fails with "Server selection timed out" while
+  // the process still looks healthy from the outside. Dial again when that
+  // happens.
+  //
+  // Rebuilt in place rather than by exiting: this process also serves the Vue
+  // SPA, so taking it down over a database fault would take the whole site
+  // with it.
+  async function rebuildConnection() {
+    const now = Date.now();
+    if (rebuilding || now - lastRebuildAt < REBUILD_COOLDOWN_MS) return;
+    rebuilding = true;
+    lastRebuildAt = now;
+    console.warn('[db] rebuilding connection after ' + dbConsecutiveFailures + ' consecutive failed pings');
+    try {
+      await mongoose.disconnect();
+    } catch (err) {
+      console.error('[db] disconnect failed:', redactUris(err));
+    }
+    try {
+      await connectMongo();
+      console.log('[db] reconnected');
+    } catch (err) {
+      console.error('[db] reconnect failed:', redactUris(err));
+    } finally {
+      rebuilding = false;
+    }
+  }
+
+  async function checkDb() {
+    try {
+      await pingDb();
+      if (dbConsecutiveFailures > 0) {
+        console.log('[db] recovered after ' + dbConsecutiveFailures + ' failed ping(s)');
+      }
+      dbConsecutiveFailures = 0;
+      dbLastPingOk = true;
+    } catch (err) {
+      dbConsecutiveFailures += 1;
+      dbLastPingOk = false;
+      console.error('[db] ping failed (' + dbConsecutiveFailures + '):', redactUris(err.message));
+      if (dbConsecutiveFailures >= FAILURES_BEFORE_REBUILD) {
+        await rebuildConnection();
+      }
+    }
+  }
+
+  connectMongo().catch(err => {
+    console.error('MongoDB connection error:', redactUris(err));
   });
 
-  var db = mongoose.connection;
-  db.on("error", console.error.bind(console, "MongoDB connection error"));
-  db.once("open", function () {
-    console.log("MongoDB connection succeeded");
+  const db = mongoose.connection;
+  db.on('error', err => console.error('MongoDB connection error:', redactUris(err)));
+  db.on('open', function () {
+    dbLastPingOk = true;
+    dbConsecutiveFailures = 0;
+    console.log('MongoDB connection succeeded');
   });
+
+  // unref'd so the watchdog never holds the process open on its own.
+  setInterval(checkDb, PING_INTERVAL_MS).unref();
 }
 
 // Start server
