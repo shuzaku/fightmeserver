@@ -89,6 +89,12 @@ function addTournament(tournamentData) {
 // StartggSlug lets the UI build a bracket link for auto-ingested tournaments,
 // which set it instead of BracketUrl.
 var TOURNAMENT_FIELDS = 'Name Games Image EventDate Series Location BracketUrl IsFinished BracketFilters Tier StartggSlug';
+// Single-tournament reads add the ingestion fields so the admin tournament
+// editor can display and correct them (GameId onward — populated by
+// MicroServices/tournament-ingestion-service). Kept off the list reads, where
+// they would nearly double a payload that covers every tournament.
+var TOURNAMENT_DETAIL_FIELDS = TOURNAMENT_FIELDS + ' LogoUrl '
+    + 'GameId LiquipediaUrl LiquipediaPageTitle SourceGame StartggId StartggEventId SyncStatus EntrantCount PrizePool EndDate';
 
 // Fetch all tournaments
 function getTournaments() {
@@ -119,7 +125,7 @@ function getCompletedTournaments() {
 // Fetch single tournament
 function getTournament(tournamentId) {
     return new Promise((resolve, reject) => {
-        Tournament.findById(tournamentId, TOURNAMENT_FIELDS, function (error, tournament) {
+        Tournament.findById(tournamentId, TOURNAMENT_DETAIL_FIELDS, function (error, tournament) {
             if (error) {
                 reject(error);
             } else {
@@ -132,7 +138,11 @@ function getTournament(tournamentId) {
 // Update a tournament
 function updateTournament(tournamentId, tournamentData) {
     return new Promise((resolve, reject) => {
-        Tournament.findById(tournamentId, TOURNAMENT_FIELDS + ' LogoUrl', function (error, tournament) {
+        // Load the WHOLE document rather than a field projection —
+        // the admin editor also writes the ingestion fields (GameId,
+        // LiquipediaUrl, StartggEventId, SyncStatus, ...), which aren't in that
+        // list, and saving a projected doc leaves them unloaded.
+        Tournament.findById(tournamentId, function (error, tournament) {
             if (error) {
                 reject(error);
                 return;
@@ -159,17 +169,58 @@ function updateTournament(tournamentId, tournamentData) {
             }
             if (tournamentData.Image != null) tournament.Image = tournamentData.Image;
             if (tournamentData.LogoUrl != null) tournament.LogoUrl = tournamentData.LogoUrl;
-            if (tournamentData.EventDate != null) tournament.EventDate = new Date(tournamentData.EventDate);
+            if (tournamentData.EventDate != null) {
+                tournament.EventDate = tournamentData.EventDate === '' ? undefined : new Date(tournamentData.EventDate);
+            }
             if (tournamentData.Location != null) tournament.Location = tournamentData.Location;
             if (tournamentData.BracketUrl != null) tournament.BracketUrl = tournamentData.BracketUrl;
             if (tournamentData.BracketFilters != null) {
                 tournament.BracketFilters = normalizeBracketFilters(tournamentData.BracketFilters);
             }
-            if (tournamentData.Tier != null && tournamentData.Tier !== '') {
-                tournament.Tier = Number(tournamentData.Tier);
+            if (tournamentData.Tier != null) {
+                tournament.Tier = tournamentData.Tier === '' ? undefined : Number(tournamentData.Tier);
             }
             if (tournamentData.IsFinished !== undefined) {
                 tournament.IsFinished = tournamentData.IsFinished === true || tournamentData.IsFinished === 'true';
+            }
+
+            // --- ingestion fields (see MicroServices/tournament-ingestion-service) ---
+            // Editable so a mis-matched tournament can be corrected by hand:
+            // Esports World Cup/2026/SF6 was matched to start.gg event 1640093,
+            // which is its Last Chance Qualifier, so the main-event bracket was
+            // never pulled. Clearing StartggEventId + SyncStatus lets the
+            // Liquipedia path pick it up again.
+            //
+            // '' means "clear this field" — distinct from undefined, which means
+            // "not submitted, leave alone".
+            function assignNullable(key, value, transform) {
+                if (value === undefined) return;
+                if (value === '' || value === null) { tournament[key] = undefined; return; }
+                tournament[key] = transform ? transform(value) : value;
+            }
+
+            assignNullable('LiquipediaUrl', tournamentData.LiquipediaUrl);
+            assignNullable('LiquipediaPageTitle', tournamentData.LiquipediaPageTitle);
+            assignNullable('SourceGame', tournamentData.SourceGame);
+            assignNullable('StartggSlug', tournamentData.StartggSlug);
+            assignNullable('SyncStatus', tournamentData.SyncStatus);
+            assignNullable('StartggId', tournamentData.StartggId, Number);
+            assignNullable('StartggEventId', tournamentData.StartggEventId, Number);
+            assignNullable('EntrantCount', tournamentData.EntrantCount, Number);
+            assignNullable('PrizePool', tournamentData.PrizePool, Number);
+            assignNullable('EndDate', tournamentData.EndDate, function (v) { return new Date(v); });
+
+            if (tournamentData.GameId !== undefined) {
+                if (tournamentData.GameId === '' || tournamentData.GameId === null) {
+                    tournament.GameId = undefined;
+                } else {
+                    try {
+                        tournament.GameId = toObjectId(tournamentData.GameId, 'GameId');
+                    } catch (e) {
+                        reject(e);
+                        return;
+                    }
+                }
             }
 
             var seriesRaw = tournamentData.Series != null ? tournamentData.Series : tournamentData.TournamentSeries;
