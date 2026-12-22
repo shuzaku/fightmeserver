@@ -249,7 +249,11 @@ async function _queryTournamentMatchesByTournamentId(req, res) {
   }
 
   // Sort by most recent first, then paginate
-  aggregate.push({ $sort: { createdAt: -1 } });
+  // _id breaks ties so paging is stable. Clips inserted in bulk share a
+  // createdAt, and sorting on that alone leaves their relative order undefined —
+  // so $skip lands in a different place each request and pages overlap. Observed
+  // on Combo Breaker/2025/SF6: skip=0 and skip=5 returned 4 of the same rows.
+  aggregate.push({ $sort: { createdAt: -1, _id: 1 } });
   aggregate.push({ $skip: skip });
   aggregate.push({ $limit: 5 });
 
