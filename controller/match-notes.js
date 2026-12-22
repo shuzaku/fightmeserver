@@ -1,5 +1,6 @@
 var MatchNote = require("../models/match-notes");
 var ObjectId = require('mongodb').ObjectId;
+var { cleanNoteHtml } = require('../utils/clean-note-html');
 
 // Add new match note
 function addMatchNote(req, res) {
@@ -16,7 +17,13 @@ function addMatchNote(req, res) {
     }
   }
   var AuthorId = ObjectId(req.body.AuthorId);
-  var Content = req.body.Content;
+  var Content = cleanNoteHtml(req.body.Content);
+  if (!Content) {
+    return res.status(400).send({
+      success: false,
+      message: 'A note needs some text'
+    });
+  }
   var Heading = req.body.Heading || null;
   var Timestamp = req.body.Timestamp ? Number(req.body.Timestamp) : null;
   var GameId = req.body.GameId ? ObjectId(req.body.GameId) : null;
@@ -182,6 +189,14 @@ function getMatchNote(req, res) {
 
 // Update a match note
 function updateMatchNote(req, res) {
+  var Content = req.body.Content === undefined ? undefined : cleanNoteHtml(req.body.Content);
+  if (Content === '') {
+    return res.status(400).send({
+      success: false,
+      message: 'A note needs some text'
+    });
+  }
+
   MatchNote.findById(req.params.id, function (error, matchNote) {
     if (error) {
       console.log(error);
@@ -199,8 +214,8 @@ function updateMatchNote(req, res) {
     }
 
     // Update fields
-    if (req.body.Content !== undefined) {
-      matchNote.Content = req.body.Content;
+    if (Content !== undefined) {
+      matchNote.Content = Content;
       matchNote.IsEdited = true;
     }
     if (req.body.Heading !== undefined) {

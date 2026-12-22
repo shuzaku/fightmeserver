@@ -27,6 +27,7 @@
     "node-schedule": "^2.1.0",
     "nodemon": "^2.0.4",
     "request-promise": "^4.2.6",
+    "sanitize-html": "^2.19.0",
     "satori": "^0.26.0"
   },
   "devDependencies": {
