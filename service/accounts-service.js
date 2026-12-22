@@ -4,15 +4,21 @@ const nodemailer = require("nodemailer");
 let dotenv = require('dotenv');
 dotenv.config();
 
-// Add new Account
-function addAccount(accountData) {
+// Add new Account. Identity comes from the verified login and every new account
+// is a standard user; admins are promoted directly in the database.
+async function addAccount(accountData, firebaseUser) {
+    const existing = await Account.findOne({ Uid: firebaseUser.uid }).select('_id').lean();
+    if (existing) {
+        return { success: true, message: 'Account already exists.' };
+    }
+
     return new Promise((resolve, reject) => {
         var new_account = new Account({
             DisplayName: accountData.DisplayName,
-            Email: accountData.Email,
+            Email: firebaseUser.email,
             IsEmailVerified: accountData.IsEmailVerified,
-            AccountType: accountData.AccountType,
-            Uid: accountData.Uid,
+            AccountType: 'Standard User',
+            Uid: firebaseUser.uid,
             FavoriteVideos: [],
             FollowedPlayers: [],
             FollowedCharacters: [],
@@ -58,6 +64,7 @@ function getAccount(uid) {
     return new Promise((resolve, reject) => {
         Account.aggregate([
             {$match: {Uid: uid}},
+            {$project: {DeviceTokens: 0}},
             {$lookup: {
                 from: 'players',
                 localField: 'FollowedPlayers.PlayerId',

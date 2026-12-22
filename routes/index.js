@@ -42,6 +42,9 @@ const entrantLinksRoutes = require('./entrant-links');
 const seasonPowerRankingsRoutes = require('./season-power-rankings');
 const playerTournamentHistoryRoutes = require('./player-tournament-history');
 
+// Login, role and ownership checks. Must stay ahead of the routes below.
+router.use('/', require('../middleware/access'));
+
 // Use route modules
 router.use('/', characterRoutes);
 router.use('/', videoValidateRoutes);

@@ -6,8 +6,8 @@
 //
 // We deliberately keep these endpoints separate from the public POST /video
 // and POST /matches routes because:
-//   1. The public routes are called unauthenticated by the Vue website today,
-//      and we don't want to break that.
+//   1. The website's routes identify callers by Firebase login (see
+//      middleware/access.js); the desktop app only has a device token.
 //   2. Auth-gated endpoints can trust req.account, so they don't have to
 //      accept ContentCreatorId / SubmittedBy from the request body.
 //   3. Future AutoStream-specific behaviour (rate limiting, telemetry,

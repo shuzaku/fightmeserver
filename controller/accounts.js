@@ -5,7 +5,7 @@ dotenv.config();
 
 // Add new Account
 function addAccount(req, res) {
-    accountService.addAccount(req.body)
+    accountService.addAccount(req.body, req.firebaseUser)
         .then(result => {
             res.send(result);
         })
