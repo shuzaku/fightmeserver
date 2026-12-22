@@ -37,6 +37,13 @@ const safely = (fn) => (req, res, next) =>
         deny(res, 500, 'access_check_failed', 'Could not check your access. Please try again.');
     });
 
+// Runs a list of middleware in order from inside another one.
+function runChecks(checks, req, res, next) {
+    const [check, ...rest] = checks;
+    if (!check) return next();
+    check(req, res, (err) => (err ? next(err) : runChecks(rest, req, res, next)));
+}
+
 // --- Building blocks -------------------------------------------------------
 
 const anyone = [];
@@ -137,6 +144,33 @@ const ownMatchLogQuery = [
     },
 ];
 
+// Notes are private. The caller's id goes in front of whatever was asked for,
+// and the controller ANDs every condition, so only their own can match.
+const ownNotesOnly = [
+    ...signedIn,
+    (req, _res, next) => {
+        const { queryName, queryValue } = req.query;
+        const asked = typeof queryName === 'string' && typeof queryValue === 'string' && queryName;
+        req.query.queryName = asked ? `AuthorId,${queryName}` : 'AuthorId';
+        req.query.queryValue = asked ? `${callerId(req)},${queryValue}` : callerId(req);
+        next();
+    },
+];
+
+// Identifies the caller if they sent a login, and lets them through if not.
+const maybeSignedIn = safely((req, res, next) =>
+    req.headers.authorization ? runChecks(signedIn, req, res, next) : next());
+
+// Public gameplans are open to anyone; the rest only to their owner or an admin.
+const publicOrOwnGameplan = safely(async (req, res, next) => {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return deny(res, 400, 'bad_id', 'Invalid id.');
+    }
+    const shared = await Gameplans.findById(req.params.id).select('IsPublic').lean();
+    if (shared && shared.IsPublic === true) return next();
+    runChecks(ownerOrAdmin(Gameplans, 'OwnerId'), req, res, next);
+});
+
 // --- Rules -----------------------------------------------------------------
 
 const access = express.Router();
@@ -171,7 +205,10 @@ rule('post', '/creator', signedIn);
 // The review queue includes submitters' email addresses.
 rule('get', '/video-validate', admin);
 
-// Personal content
+// Personal content. Match notes are the public comments on a match page.
+rule('get', '/notes', admin);
+rule('get', '/noteQuery', ownNotesOnly);
+rule('get', '/notes/:id', ownerOrAdmin(Notes, 'AuthorId'));
 rule('post', '/notes', signedIn, stamp('AuthorId'));
 rule('put', '/notes/:id', ownerOrAdmin(Notes, 'AuthorId'));
 rule('delete', '/notes/:id', ownerOrAdmin(Notes, 'AuthorId'));
@@ -192,6 +229,9 @@ rule('delete', '/matchLogs/:id', ownerOrAdmin(MatchLogs, 'AuthorId'));
 rule('post', '/collections', signedIn, stamp('OwnerId'));
 rule('put', '/collections/:id', ownerOrAdmin(Collections, 'OwnerId'));
 
+// The list route itself leaves out private gameplans that aren't the caller's.
+rule('get', '/gameplans', maybeSignedIn);
+rule('get', '/gameplans/:id', publicOrOwnGameplan);
 rule('post', '/gameplans', signedIn, stamp('OwnerId'));
 rule('put', '/gameplans/:id', ownerOrAdmin(Gameplans, 'OwnerId'));
 rule('delete', '/gameplans/:id', ownerOrAdmin(Gameplans, 'OwnerId'));
@@ -204,13 +244,7 @@ rule('post', '/tier-lists/:id/view', anyone);
 const READS = ['GET', 'HEAD', 'OPTIONS'];
 access.use((req, res, next) => {
     if (req.accessChecked || READS.includes(req.method)) return next();
-    const checks = [...admin];
-    const run = (err) => {
-        if (err) return next(err);
-        const check = checks.shift();
-        return check ? check(req, res, run) : next();
-    };
-    run();
+    runChecks(admin, req, res, next);
 });
 
 module.exports = access;

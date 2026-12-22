@@ -13,6 +13,7 @@ const OTHER = { _id: id(2), Uid: 'uid-other', AccountType: 'Standard User' };
 const ADMIN = { _id: id(3), Uid: 'uid-admin', AccountType: 'admin' };
 const DOC = id(9);
 const MISSING = id(8);
+const SHARED = id(7);
 
 const TOKENS = {
     user: { uid: USER.Uid, email: 'u@example.test', email_verified: true },
@@ -45,16 +46,19 @@ for (const [file, field] of [
     ['match-logs', 'AuthorId'], ['match-notes', 'AuthorId'], ['notes', 'AuthorId'],
 ]) {
     require(`../models/${file}`).findById = (docId) =>
-        query(docId === DOC ? { _id: DOC, [field]: USER._id } : null);
+        query(docId === DOC ? { _id: DOC, [field]: USER._id }
+            : docId === SHARED ? { _id: SHARED, [field]: USER._id, IsPublic: true } : null);
 }
 
 const routes = require('../routes');
 const table = [];
+let listGameplans = null;
 routes.stack.forEach((mount, i) => {
     if (i === 0 || !mount.handle.stack) return; // 0 is the access router itself
     mount.handle.stack.filter((l) => l.route).forEach(({ route }) => {
         const last = route.stack[route.stack.length - 1];
-        last.handle = (req, res) => res.json({ reached: true, body: req.body });
+        if (route.path === '/gameplans' && route.methods.get) listGameplans = last.handle;
+        last.handle = (req, res) => res.json({ reached: true, body: req.body, query: req.query });
         Object.keys(route.methods).forEach((m) =>
             table.push({ method: m.toUpperCase(), path: route.path }));
     });
@@ -191,8 +195,55 @@ test('accounts and match logs are private', async () => {
     assert.equal((await call('PUT', `/accounts/${USER._id}`, 'other')).status, 403);
 });
 
+test('notes are private', async () => {
+    assert.equal((await call('GET', '/notes', 'user')).status, 403);
+    assert.equal((await call('GET', '/notes', 'admin')).data.reached, true);
+    for (const url of ['/notes', '/noteQuery', `/notes/${DOC}`]) {
+        assert.equal((await call('GET', url)).status, 401, url);
+    }
+    assert.equal((await call('GET', `/notes/${DOC}`, 'other')).status, 403);
+    assert.equal((await call('GET', `/notes/${DOC}`, 'user')).data.reached, true);
+
+    // Whatever is asked for, the caller's own id is the first condition.
+    for (const [q, names, values] of [
+        ['', 'AuthorId', OTHER._id],
+        [`?queryName=Id&queryValue=${DOC}`, 'AuthorId,Id', `${OTHER._id},${DOC}`],
+        [`?queryName=AuthorId&queryValue=${USER._id}`, 'AuthorId,AuthorId', `${OTHER._id},${USER._id}`],
+        ['?queryName=Type,Heading&queryValue=Game', 'AuthorId,Type,Heading', `${OTHER._id},Game`],
+        ['?queryName=Type&queryName=Id&queryValue=x', 'AuthorId', OTHER._id],
+    ]) {
+        const { query: got } = (await call('GET', `/noteQuery${q}`, 'other')).data;
+        assert.deepEqual([got.queryName, got.queryValue], [names, values], q);
+    }
+});
+
+test('gameplans are visible to their owner unless public', async () => {
+    const own = `/gameplans/${DOC}`;
+    assert.equal((await call('GET', own)).status, 401);
+    assert.equal((await call('GET', own, 'other')).status, 403);
+    assert.equal((await call('GET', own, 'user')).data.reached, true);
+    assert.equal((await call('GET', own, 'admin')).data.reached, true);
+    assert.equal((await call('GET', `/gameplans/${SHARED}`)).data.reached, true);
+    assert.equal((await call('GET', `/gameplans/${SHARED}`, 'other')).data.reached, true);
+    assert.equal((await call('GET', '/gameplans/nope')).status, 400);
+    assert.equal((await call('GET', '/gameplans')).data.reached, true);
+    assert.equal((await call('GET', '/gameplans', 'forged')).status, 401);
+
+    let filter;
+    require('../models/gameplans').find = (f) => {
+        filter = f;
+        return { sort: () => ({ select: () => ({ lean: async () => [] }) }) };
+    };
+    const res = { json() {} };
+    await listGameplans({ query: { ownerId: USER._id } }, res);
+    assert.deepEqual(filter.$or, [{ IsPublic: true }]);
+    await listGameplans({ query: { ownerId: 'junk' }, account: OTHER }, res);
+    assert.deepEqual(filter.$or, [{ IsPublic: true }, { OwnerId: OTHER._id }]);
+});
+
 test('other reads and tier list views stay public', async () => {
-    const guarded = ['/accounts/:id', '/matchLogs', '/matchLogQuery', '/matchLogs/:id', '/video-validate'];
+    const guarded = ['/accounts/:id', '/matchLogs', '/matchLogQuery', '/matchLogs/:id', '/video-validate',
+        '/notes', '/noteQuery', '/notes/:id', '/gameplans/:id'];
     const reads = table.filter((r) => r.method === 'GET' && !ownAuth(r) && !guarded.includes(r.path));
     assert.ok(reads.length > 60);
     for (const r of reads) {

@@ -29,9 +29,12 @@ router.post('/gameplans', async (req, res) => {
 });
 
 // GET /gameplans?ownerId=&characterId=&gameId=&isPublic=true
+// Only ever returns public gameplans and the caller's own.
 router.get('/gameplans', async (req, res) => {
   try {
-    const filter = {};
+    const visible = [{ IsPublic: true }];
+    if (req.account) visible.push({ OwnerId: req.account._id });
+    const filter = { $or: visible };
     if (req.query.ownerId) {
       const oid = safeObjectId(req.query.ownerId);
       if (oid) filter.OwnerId = oid;
@@ -59,7 +62,7 @@ router.get('/gameplans', async (req, res) => {
   }
 });
 
-// GET /gameplans/:id — load one (owner or public)
+// GET /gameplans/:id — load one (owner, admin or public; see middleware/access.js)
 router.get('/gameplans/:id', async (req, res) => {
   try {
     const gameplan = await Gameplans.findById(req.params.id);
