@@ -285,7 +285,19 @@ test('other reads and tier list views stay public', async () => {
 
 test('sign-up takes identity from the login and never grants admin', async () => {
     const mailer = require('nodemailer');
-    mailer.createTransporter = mailer.createTransport = () => ({ sendMail: async () => ({}) });
+    const createTransport = mailer.createTransport;
+    let sent = [];
+    let mailFault = null;
+    // Builds the real message without connecting to a mail server.
+    mailer.createTransport = () => ({
+        sendMail: async (mail) => {
+            if (mailFault) throw mailFault;
+            const info = await createTransport({ streamTransport: true, buffer: true }).sendMail(mail);
+            sent.push({ envelope: info.envelope, raw: info.message.toString() });
+        },
+    });
+    process.env.SMTP_USERNAME = 'sender@example.test';
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
     let saved = null;
     Accounts.prototype.save = async function () { saved = this; return this; };
     const { addAccount } = require('../service/accounts-service');
@@ -295,8 +307,21 @@ test('sign-up takes identity from the login and never grants admin', async () =>
     await addAccount(claim, TOKENS.newcomer);
     assert.deepEqual([saved.Uid, saved.Email, saved.AccountType],
         ['uid-new', 'new@example.test', 'Standard User']);
+    await settled();
+    assert.equal(sent.length, 1, 'the admin is told about a new account');
+    assert.equal(sent[0].envelope.from, 'sender@example.test');
+    assert.match(sent[0].raw, /New signed up with email new@example\.test/);
+    assert.doesNotMatch(sent[0].raw, /text\/html/);
+
+    mailFault = new Error('mail server down');
+    assert.equal((await addAccount(claim, TOKENS.newcomer)).success, true, 'an email fault must not fail the sign-up');
+    await settled();
+    mailFault = null;
+    sent = [];
 
     saved = null;
     await addAccount(claim, TOKENS.user);
     assert.equal(saved, null, 'an existing login must not get a second account');
+    await settled();
+    assert.equal(sent.length, 0);
 });

@@ -34,29 +34,33 @@ async function addAccount(accountData, firebaseUser) {
                     success: true,
                     message: 'Account saved successfully!'
                 });
-                sendAdminNotification(new_account);
+                // The account is already saved, so an email fault is only logged.
+                sendAdminNotification(new_account).catch((mailError) => {
+                    console.error('[accounts] sign-up email failed:', mailError.message);
+                });
             }
         });
     });
 }
 
 async function sendAdminNotification(account) {
-    let transporter = nodemailer.createTransporter({
+    const transporter = nodemailer.createTransport({
         host: "smtp.gmail.com",
         port: 587,
-        secure: false, // true for 465, false for other ports
+        secure: false, // upgrades to TLS after connecting
+        requireTLS: true,
         auth: {
-            user: process.env.SMTP_USERNAME, // generated ethereal user
-            pass: process.env.SMTP_PASSWORD, // generated ethereal password
+            user: process.env.SMTP_USERNAME,
+            pass: process.env.SMTP_PASSWORD,
         },
     });
 
-    let info = await transporter.sendMail({
-        from: '"Fighters Edge Accounts', // sender address
-        to: "mtchau@fighters-edge.com", // list of receivers
-        subject: `${account.DisplayName} : New account signup`, // Subject line
-        text: `${account.DisplayName} signed up with email ${account.Email}`, // plain text body
-        html: `${account.DisplayName} signed up with email ${account.Email}`, // html body
+    // Plain text only: the display name is chosen by the new user.
+    await transporter.sendMail({
+        from: { name: 'Fighters Edge Accounts', address: process.env.SMTP_USERNAME },
+        to: "mtchau@fighters-edge.com",
+        subject: `${account.DisplayName} : New account signup`,
+        text: `${account.DisplayName} signed up with email ${account.Email}`,
     });
 }
 

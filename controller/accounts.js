@@ -1,7 +1,4 @@
 var accountService = require("../service/accounts-service");
-const nodemailer = require("nodemailer");
-let dotenv = require('dotenv');
-dotenv.config();
 
 // Add new Account
 function addAccount(req, res) {
@@ -18,26 +15,6 @@ function addAccount(req, res) {
             });
         });
 };
-
-async function sendAdminNotification(account) {
-  let transporter = nodemailer.createTransport({
-    host: "smtp.gmail.com",
-    port: 587,
-    secure: false,
-    auth: {
-      user: process.env.SMTP_USERNAME,
-      pass: process.env.SMTP_PASSWORD,
-    },
-  });
-
-  let info = await transporter.sendMail({
-    from: '"Fighters Edge Accounts"',
-    to: "mtchau@fighters-edge.com",
-    subject: `${account.DisplayName} : New account signup`,
-    text: `${account.DisplayName} signed up with email ${account.Email}`,
-    html: `${account.DisplayName} signed up with email ${account.Email}`,
-  });
-}
 
 // Fetch single account
 function getAccount(req, res) {
@@ -70,4 +47,4 @@ function patchAccount(req, res) {
         });
 }
 
-module.exports = { addAccount, getAccount, patchAccount, sendAdminNotification }
+module.exports = { addAccount, getAccount, patchAccount }
