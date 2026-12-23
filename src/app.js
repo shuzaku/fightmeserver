@@ -5,7 +5,6 @@ const safeQuery = require('../middleware/safe-query');
 const { shortCache } = require('../middleware/short-cache');
 const prerenderMiddleware = require('../middleware/prerender');
 
-const schedule = require('node-schedule');
 const path = require('path');
 const fs = require('fs');
 
@@ -350,10 +349,3 @@ app.listen(port, () => {
 }).on('error', (err) => {
   console.error('Server failed to start:', err);
 });
-
-const rule = new schedule.RecurrenceRule();
-
-// const job = schedule.scheduleJob({hour: 00, minute: 00}, function(){
-//   console.log('job running now....');
-//   ratingUpdateScrapperController.scrapeContent();
-// });

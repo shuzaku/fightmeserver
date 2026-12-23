@@ -1,6 +1,4 @@
-const rp = require('request-promise');
 const cheerio = require('cheerio');
-const rq = require('request');
 const axios = require('axios')
 let characterMatchupController = require("../controller/character-matchups");
 
@@ -15,11 +13,7 @@ function scrapeCharacterMatchups(){
     return new Promise((resolve, reject) => {
         var url = 'http://ratingupdate.info/matchups';
         console.log('scrapping...')
-        rq(url, (err, res, html) => {
-            if(err){
-                reject();
-            }
-
+        axios.get(url).then(({ data: html }) => {
             let $ = cheerio.load(html);
             var characterRow = $('.table-container:nth-child(3) > .table > tbody > tr:first-child').toArray();
             var rows = $('.table-container:nth-child(3) > .table > tbody > tr:not(:first-child)').toArray();
@@ -34,7 +28,7 @@ function scrapeCharacterMatchups(){
 
             mapCharacters(characterMatchups);
             resolve();
-        });
+        }).catch(reject);
     });
 }
 
