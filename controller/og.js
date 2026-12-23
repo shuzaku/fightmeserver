@@ -4,10 +4,10 @@ const Player = require('../models/players');
 const Character = require('../models/characters');
 const Tournament = require('../models/tournaments');
 const { ObjectId } = require('mongodb');
-const https = require('https');
+const loadFonts = require('../utils/og-fonts');
 
 // ── Lazy cache ──────────────────────────────────────────────────────────────
-const _cache = { satori: null, fontBold: null, fontRegular: null };
+const _cache = { satori: null };
 
 async function loadSatori() {
     if (!_cache.satori) {
@@ -16,35 +16,12 @@ async function loadSatori() {
     return _cache.satori;
 }
 
-function fetchBuffer(url) {
-    return new Promise((resolve, reject) => {
-        https.get(url, (res) => {
-            const chunks = [];
-            res.on('data', (c) => chunks.push(c));
-            res.on('end', () => resolve(Buffer.concat(chunks)));
-            res.on('error', reject);
-        }).on('error', reject);
-    });
-}
-
-async function loadFonts() {
-    if (!_cache.fontBold) {
-        [_cache.fontBold, _cache.fontRegular] = await Promise.all([
-            fetchBuffer('https://fonts.gstatic.com/s/roboto/v30/KFOlCnqEu92Fr1MmWUlfBBc4AMP6lQ.woff'),
-            fetchBuffer('https://fonts.gstatic.com/s/roboto/v30/KFOmCnqEu92Fr1Mu4mxKKTU1Kg.woff'),
-        ]);
-    }
-}
-
 async function toPng(element) {
-    const [satori] = await Promise.all([loadSatori(), loadFonts()]);
+    const satori = await loadSatori();
     const svg = await satori(element, {
         width: 1200,
         height: 630,
-        fonts: [
-            { name: 'Roboto', data: _cache.fontBold,    weight: 700, style: 'normal' },
-            { name: 'Roboto', data: _cache.fontRegular, weight: 400, style: 'normal' },
-        ],
+        fonts: loadFonts(),
     });
     const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: 1200 } });
     return resvg.render().asPng();
@@ -108,7 +85,7 @@ function footer(rightLabel) {
             background: 'rgba(62,180,137,0.12)',
             padding: '8px 18px',
             borderRadius: '20px',
-        }, rightLabel || 'View on Fighters Edge →'),
+        }, rightLabel || 'View on Fighters Edge ›'),
     ]);
 }
 
@@ -166,7 +143,7 @@ async function matchOg(req, res) {
                 ]),
                 playerCol(p2, c2, c2img, 'rgba(255,255,255,0.25)'),
             ]),
-            footer('Watch the match →'),
+            footer('Watch the match ›'),
         ]);
 
         const png = await toPng(element);
@@ -207,7 +184,7 @@ async function playerOg(req, res) {
                     ]),
                 ]),
             ]),
-            footer('View player profile →'),
+            footer('View player profile ›'),
         ]);
 
         const png = await toPng(element);
@@ -245,7 +222,7 @@ async function characterOg(req, res) {
                     character.Archetype ? div({ marginTop: '16px', fontSize: '22px', fontWeight: 400, color: WHITE60 }, character.Archetype) : null,
                 ].filter(Boolean)),
             ]),
-            footer('Browse matches →'),
+            footer('Browse matches ›'),
         ]);
 
         const png = await toPng(element);
@@ -292,7 +269,7 @@ async function tournamentOg(req, res) {
                     )) : null,
                 ].filter(Boolean)),
             ]),
-            footer('View bracket & matches →'),
+            footer('View bracket & matches ›'),
         ]);
 
         const png = await toPng(element);
@@ -304,6 +281,10 @@ async function tournamentOg(req, res) {
 }
 
 // Pre-warm fonts at startup so first request is fast
-loadFonts().catch((err) => console.warn('[OG] Font preload failed:', err.message));
+try {
+    loadFonts();
+} catch (err) {
+    console.warn('[OG] Font preload failed:', err.message);
+}
 
 module.exports = { matchOg, playerOg, characterOg, tournamentOg };
