@@ -17,10 +17,11 @@ router.post('/tier-lists', async (req, res) => {
 router.get('/tier-lists', async (req, res) => {
     try {
         const tierLists = await TierLists.find({})
-            .populate('GameId')
+            .populate('GameId', 'Title Abbreviation LogoUrl')
             .populate({
                 path: 'Tiers.Characters',
-                model: 'Characters'
+                model: 'Characters',
+                select: 'Name AvatarUrl ImageUrl'
             })
             .populate('OwnerId', 'DisplayName');
         res.send(tierLists);

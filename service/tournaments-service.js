@@ -1,4 +1,5 @@
 var Tournament = require("../models/tournaments");
+const escapeRegex = require('../utils/escape-regex');
 var TournamentEntrant = require("../models/tournament-entrants");
 var TournamentSet = require("../models/tournament-sets");
 var TournamentStanding = require("../models/tournament-standings");
@@ -371,11 +372,11 @@ function searchTournaments(queryParams) {
             }
 
             if (queryParams.location) {
-                filter.Location = { $regex: String(queryParams.location).trim(), $options: 'i' };
+                filter.Location = { $regex: escapeRegex(String(queryParams.location).trim()), $options: 'i' };
             }
 
             if (queryParams.search) {
-                filter.Name = { $regex: String(queryParams.search).trim(), $options: 'i' };
+                filter.Name = { $regex: escapeRegex(String(queryParams.search).trim()), $options: 'i' };
             }
 
             if (queryParams.isFinished !== undefined && queryParams.isFinished !== '') {

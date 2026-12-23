@@ -1,4 +1,6 @@
 var TournamentMatches = require("../models/tournament-matches");
+const escapeRegex = require('../utils/escape-regex');
+const { parseSkip } = require('../utils/query-utils');
 var ObjectId = require('mongodb').ObjectId;
 var matchesController = require('../controller/matches');
 var Player = require('../models/players');
@@ -111,10 +113,11 @@ function queryTournamentMatchesByTournamentId(req, res) {
 }
 
 async function _queryTournamentMatchesByTournamentId(req, res) {
-  var skip = parseInt(req.query.skip) || 0;
+  var skip = parseSkip(req);
 
-  // Base aggregation with lookups to enrich the match documents
-  var aggregate = [
+  // Added last, so only the matches being returned are enriched.
+  var aggregate = [];
+  var lookups = [
     { $lookup: { from: 'players', localField: 'Team1Players.Id', foreignField: '_id', as: 'Team1Player' } },
     { $lookup: { from: 'players', localField: 'Team2Players.Id', foreignField: '_id', as: 'Team2Player' } },
     { $lookup: { from: 'characters', localField: 'Team1Players.CharacterIds', foreignField: '_id', as: 'Team1PlayerCharacters' } },
@@ -153,11 +156,11 @@ async function _queryTournamentMatchesByTournamentId(req, res) {
       } else if (name === 'PlayerSlug') {
         // Resolve slug → ObjectId so the rest of the pipeline can filter by ID
         try {
-          var slugRegex = new RegExp('^' + val.replace(/-/g, '[- ]') + '$', 'i');
+          var slugRegex = new RegExp('^' + escapeRegex(val).replace(/-/g, '[- ]') + '$', 'i');
           var foundPlayer = await Player.findOne({
             $or: [
               { Slug: slugRegex },
-              { Name: new RegExp('^' + val.replace(/-/g, ' ') + '$', 'i') }
+              { Name: new RegExp('^' + escapeRegex(val.replace(/-/g, ' ')) + '$', 'i') }
             ]
           }).select('_id').lean();
           if (foundPlayer) {
@@ -257,7 +260,7 @@ async function _queryTournamentMatchesByTournamentId(req, res) {
   aggregate.push({ $skip: skip });
   aggregate.push({ $limit: 5 });
 
-  var matches = await TournamentMatches.aggregate(aggregate);
+  var matches = await TournamentMatches.aggregate(aggregate.concat(lookups));
   console.log('Found matches:', matches.length);
   res.json({ matches: matches });
 }

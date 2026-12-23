@@ -1,7 +1,10 @@
 var Match = require("../models/matches");
 var Character = require("../models/characters");
 var creatorResolve = require("../service/creator-resolve-service");
+var Player = require("../models/players");
 var ObjectId = require('mongodb').ObjectId;
+var escapeRegex = require('../utils/escape-regex');
+var { parseLimit, parseSkip } = require('../utils/query-utils');
 
 function safeObjectId(value) {
   try { return new ObjectId(String(value)); } catch (e) { return null; }
@@ -12,15 +15,62 @@ function safeObjectId(value) {
 // explicit 'user-submitted' value is filtered out.
 const EXCLUDE_USER_SUBMITTED = { Origin: { $ne: 'user-submitted' } };
 
-// Resolve a character param that may be a Mongo ObjectId string OR a slug.
-// Returns a Mongo ObjectId or null.
-async function resolveCharacterId(value) {
-  if (!value) return null;
-  const id = safeObjectId(value);
-  if (id) return id;
-  // Not an ObjectId — try slug lookup (case-insensitive)
-  const found = await Character.findOne({ Slug: new RegExp('^' + value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') }).lean();
-  return found ? found._id : null;
+// Every character a param can mean: one for an ObjectId, or those with that slug.
+async function resolveCharacterIds(value) {
+  if (!value) return [];
+  if (/^[0-9a-f]{24}$/i.test(value)) return [ObjectId(value)];
+  const found = await Character.find({ Slug: new RegExp('^' + escapeRegex(value) + '$', 'i') })
+    .select('_id').lean();
+  return found.map((c) => c._id);
+}
+
+const lookup = (from, localField, as) =>
+  ({ $lookup: { from, localField, foreignField: '_id', as } });
+const CHARACTER_LOOKUPS = [
+  lookup('characters', 'Team1Players.CharacterIds', 'Team1PlayerCharacters'),
+  lookup('characters', 'Team2Players.CharacterIds', 'Team2PlayerCharacters'),
+];
+const PLAYER_LOOKUPS = [
+  lookup('players', 'Team1Players.Id', 'Team1Player'),
+  lookup('players', 'Team2Players.Id', 'Team2Player'),
+];
+
+const eitherTeam = (condition) => ({ $or: [
+  { Team1Players: { $elemMatch: condition } },
+  { Team2Players: { $elemMatch: condition } },
+] });
+// Written on the indexed path, unlike eitherTeam.
+const eitherTeamHas = (field, ids) => ({ $or: [
+  { ['Team1Players.' + field]: { $in: ids } },
+  { ['Team2Players.' + field]: { $in: ids } },
+] });
+
+// One page of five, newest first. Joins run last, on those five only: joining
+// first meant every request read the whole collection.
+async function sendPage(req, res, conditions, lookups) {
+  const matches = await Match.aggregate([
+    ...(conditions.length ? [{ $match: { $and: conditions } }] : []),
+    { $sort: { _id: -1 } },
+    { $skip: parseSkip(req) },
+    { $limit: 5 },
+    ...lookups,
+  ]);
+  res.send({ matches });
+}
+
+const handle = (fn) => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (err) {
+    console.error('[matches]', err.message);
+    if (!res.headersSent) res.status(500).send({ error: 'Query failed' });
+  }
+};
+
+// ?queryName=A,B&queryValue=1,2 as [['A', '1'], ['B', '2']]
+function queryPairs(req) {
+  const values = (req.query.queryValue || '').split(',');
+  return (req.query.queryName || '').split(',').map((name, i) => [name, values[i] || '']);
 }
 
 
@@ -139,7 +189,7 @@ function getMatches(req, res) {
     res.send({
       matches: matches
     })
-  }).sort({ _id: -1 })
+  }).sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100))
 }
 
 // Update a match
@@ -312,7 +362,7 @@ function queryMatches(req, res) {
           res.send({
             matches: matches
           })
-        }).sort({ _id: -1 })    
+        }).sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100))    
   }
   else {
     Match.find(queries[0], 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds', function (error, matches) {
@@ -320,7 +370,7 @@ function queryMatches(req, res) {
       res.send({
         matches: matches
       })
-      }).sort({ _id: -1 })    
+      }).sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100))    
   }
   }
 
@@ -346,399 +396,76 @@ function patchMatches(req, res) {
 }
 
 // Query by character
-function queryByCharacter(req, res) {
-  var queries = [];
-  var skip =  parseInt(req.query.skip);
-  var aggregate = [
-    { $match: EXCLUDE_USER_SUBMITTED },
-    {
-      '$lookup': {
-        'from': 'characters', 
-        'localField': 'Team1Players.CharacterIds', 
-        'foreignField': '_id', 
-        'as': 'Team1PlayerCharacters'
-      }
-    }, {
-      '$lookup': {
-        'from': 'characters', 
-        'localField': 'Team2Players.CharacterIds', 
-        'foreignField': '_id', 
-        'as': 'Team2PlayerCharacters'
-      }
-    },{
-      '$unwind': {
-        'path': '$Character', 
-        'preserveNullAndEmptyArrays': true
-      }
+const queryByCharacter = handle(async function (req, res) {
+  const conditions = [EXCLUDE_USER_SUBMITTED];
+  for (const [name, value] of queryPairs(req)) {
+    if (name === 'CharacterId') conditions.push(eitherTeamHas('CharacterIds', [ObjectId(value)]));
+    if (name === 'CharacterSlug') {
+      const ids = (await Character.find({ Slug: value }).select('_id').lean()).map((c) => c._id);
+      conditions.push(eitherTeamHas('CharacterIds', ids));
     }
-  ];
-
-  if (req.query.queryName || req.query.queryValue){
-    var names = req.query.queryName.split(",");
-    var values = req.query.queryValue.split(",");
-    //parse query for player id
-    for(var i = 0; i < names.length; i++){
-      switch (names[i]){
-        case 'CharacterId':
-          var characterQuery= [
-            {"Team1PlayerCharacters": { '$elemMatch': { '_id':  ObjectId(values[i]) } }},
-            {"Team2PlayerCharacters": { '$elemMatch': { '_id':  ObjectId(values[i]) } }},
-          ];
-          queries.push({$or: characterQuery});
-          break
-
-          case 'CharacterSlug':
-            var characterQuery= [
-              {"Team1PlayerCharacters": { '$elemMatch': { 'Slug': values[i] } }},
-              {"Team2PlayerCharacters": { '$elemMatch': { 'Slug': values[i] } }},
-            ];
-            queries.push({$or: characterQuery});
-            break
-      }
-    }
-  };
+  }
 
   // Optional point-character narrowing: the character must be the FIRST entry
-  // in some player's CharacterIds. Matched against the raw team arrays (not the
-  // $lookup'd character docs) because only those preserve the listed order.
+  // in some player's CharacterIds.
   if (req.query.pointChar) {
-    try {
-      var pointCharId = ObjectId(req.query.pointChar);
-      queries.push({
-        $or: [
-          { Team1Players: { $elemMatch: { 'CharacterIds.0': pointCharId } } },
-          { Team2Players: { $elemMatch: { 'CharacterIds.0': pointCharId } } },
-        ]
-      });
-    } catch (e) {
-      return res.status(400).send({ error: 'Invalid point character id' });
-    }
+    const pointChar = safeObjectId(req.query.pointChar);
+    if (!pointChar) return res.status(400).send({ error: 'Invalid point character id' });
+    conditions.push(eitherTeam({ 'CharacterIds.0': pointChar }));
   }
 
-  if(queries.length > 0) {
-    aggregate.push({$match: {$and: queries}});
-  }
-
-  aggregate.push({$sort: { _id: -1 }});
-  aggregate.push({$skip: skip});
-  aggregate.push({$limit: 5});
-
-  Match.aggregate(aggregate, function (error, matches) {
-    if (error) { console.error(error); }
-    res.send({
-      matches: matches
-    })
-  })
-}
+  await sendPage(req, res, conditions, CHARACTER_LOOKUPS);
+});
 
 // Query by player
-function queryByPlayer(req, res) {
-  var queries = [];
-  var skip =  parseInt(req.query.skip);
-  var aggregate = [
-  {
-    '$lookup': {
-      'from': 'players', 
-      'localField': 'Team1Players.Id', 
-      'foreignField': '_id', 
-      'as': 'Team1Player'
-    }
-  }, {
-    '$lookup': {
-      'from': 'players', 
-      'localField': 'Team2Players.Id', 
-      'foreignField': '_id', 
-      'as': 'Team2Player'
-    }
-  }, {
-    '$lookup': {
-      'from': 'characters',
-      'localField': 'Team1Players.CharacterIds',
-      'foreignField': '_id',
-      'as': 'Team1PlayerCharacters'
-    }
-  }, {
-    '$lookup': {
-      'from': 'characters',
-      'localField': 'Team2Players.CharacterIds',
-      'foreignField': '_id',
-      'as': 'Team2PlayerCharacters'
-    }
-  }, {
-    '$unwind': {
-      'path': '$Player', 
-      'preserveNullAndEmptyArrays': true
-    }
-  } ];
+const queryByPlayer = handle(async function (req, res) {
+  const conditions = [];
+  let playerIds = null;
+  let characterId = null;
+  let slug = null;
 
-  if (req.query.queryName || req.query.queryValue){
-    var names = req.query.queryName.split(",");
-    var values = req.query.queryValue.split(",");
-
-    var parsedPlayerId = null;
-    var parsedPlayerSlug = null;
-    var parsedCharId = null;
-
-    for(var i = 0; i < names.length; i++){
-      switch (names[i]){
-        case 'PlayerId':
-          try { parsedPlayerId = ObjectId(values[i]); }
-          catch(e) { console.error('Invalid PlayerId:', values[i]); }
-          break;
-
-        case 'PlayerSlug':
-          parsedPlayerSlug = values[i];
-          break;
-
-        case 'GameId':
-          try { queries.push({ 'GameId': ObjectId(values[i]) }); }
-          catch(e) { console.error('Invalid GameId:', values[i]); }
-          break;
-
-        case 'CharacterId':
-          try { parsedCharId = ObjectId(values[i]); }
-          catch(e) { console.error('Invalid CharacterId:', values[i]); }
-          break;
-      }
-    }
-
-    // Build the player filter, combining with character if present so we only
-    // match matches where the specific player was playing the selected character
-    if (parsedPlayerId) {
-      if (parsedCharId) {
-        queries.push({ $or: [
-          { "Team1Players": { $elemMatch: { Id: parsedPlayerId, CharacterIds: parsedCharId } } },
-          { "Team2Players": { $elemMatch: { Id: parsedPlayerId, CharacterIds: parsedCharId } } }
-        ]});
-      } else {
-        queries.push({ $or: [
-          { "Team1Players": { $elemMatch: { Id: parsedPlayerId } } },
-          { "Team2Players": { $elemMatch: { Id: parsedPlayerId } } }
-        ]});
-      }
-    } else if (parsedPlayerSlug) {
-      if (parsedCharId) {
-        // Correlate slug (from lookup) with CharacterIds (from raw embedded doc)
-        var _charId = parsedCharId;
-        var _slug = parsedPlayerSlug;
-        queries.push({
-          $expr: {
-            $or: [
-              {
-                $gt: [{
-                  $size: {
-                    $filter: {
-                      input: "$Team1Players", as: "tp",
-                      cond: {
-                        $and: [
-                          { $in: [_charId, { $ifNull: ["$$tp.CharacterIds", []] }] },
-                          { $gt: [{ $size: { $filter: {
-                            input: "$Team1Player", as: "p",
-                            cond: { $and: [{ $eq: ["$$p._id", "$$tp.Id"] }, { $eq: ["$$p.Slug", _slug] }] }
-                          }}}, 0] }
-                        ]
-                      }
-                    }
-                  }
-                }, 0]
-              },
-              {
-                $gt: [{
-                  $size: {
-                    $filter: {
-                      input: "$Team2Players", as: "tp",
-                      cond: {
-                        $and: [
-                          { $in: [_charId, { $ifNull: ["$$tp.CharacterIds", []] }] },
-                          { $gt: [{ $size: { $filter: {
-                            input: "$Team2Player", as: "p",
-                            cond: { $and: [{ $eq: ["$$p._id", "$$tp.Id"] }, { $eq: ["$$p.Slug", _slug] }] }
-                          }}}, 0] }
-                        ]
-                      }
-                    }
-                  }
-                }, 0]
-              }
-            ]
-          }
-        });
-      } else {
-        queries.push({ $or: [
-          { "Team1Player": { $elemMatch: { Slug: parsedPlayerSlug } } },
-          { "Team2Player": { $elemMatch: { Slug: parsedPlayerSlug } } }
-        ]});
-      }
-    } else if (parsedCharId) {
-      // Character filter with no player context — match either side
-      queries.push({ $or: [
-        { "Team1PlayerCharacters": { $elemMatch: { '_id': parsedCharId } } },
-        { "Team2PlayerCharacters": { $elemMatch: { '_id': parsedCharId } } }
-      ]});
-    }
-  };
-
-  if(queries.length > 0) {
-    aggregate.push({$match: {$and: queries}});
+  for (const [name, value] of queryPairs(req)) {
+    const id = safeObjectId(value);
+    if (name === 'PlayerId' && id) playerIds = [id];
+    if (name === 'PlayerSlug') slug = value;
+    if (name === 'GameId' && id) conditions.push({ GameId: id });
+    if (name === 'CharacterId' && id) characterId = id;
+  }
+  if (!playerIds && slug) {
+    playerIds = (await Player.find({ Slug: slug }).select('_id').lean()).map((p) => p._id);
   }
 
-  aggregate.push({$sort: {'_id': -1}})
-  aggregate.push({$skip: skip});
-  aggregate.push({$limit: 5});  
-  Match.aggregate(aggregate, function (error, matches) {
-    if (error) { console.error(error); }
-    res.send({
-      matches: matches
-    })
-  })
-}
+  if (playerIds) conditions.push(eitherTeamHas('Id', playerIds));
+  if (characterId) {
+    conditions.push(eitherTeamHas('CharacterIds', [characterId]));
+    // With a player given, it has to be that player using the character.
+    if (playerIds) conditions.push(eitherTeam({ Id: { $in: playerIds }, CharacterIds: characterId }));
+  }
+
+  await sendPage(req, res, conditions, [...PLAYER_LOOKUPS, ...CHARACTER_LOOKUPS]);
+});
 
 // Query by Game
-function queryByGame(req, res) {
-  var queries = [];
-  var skip =  parseInt(req.query.skip);
-  var aggregate = [
-  { $match: EXCLUDE_USER_SUBMITTED },
-  {
-    '$lookup': {
-      'from': 'games', 
-      'localField': 'GameId', 
-      'foreignField': '_id', 
-      'as': 'Game'
-    },
+const queryByGame = handle(async function (req, res) {
+  const conditions = [{ GameId: ObjectId(req.query.queryValue) }, EXCLUDE_USER_SUBMITTED];
+  await sendPage(req, res, conditions, [lookup('games', 'GameId', 'Game')]);
+});
 
-  }
-  ];
+// Matches with one character on each team. Takes ids or slugs.
+const getMatchupVideos = handle(async function (req, res) {
+  const [first, second] = await Promise.all([
+    resolveCharacterIds(req.query.character1),
+    resolveCharacterIds(req.query.character2),
+  ]);
+  if (!first.length || !second.length) return res.send({ matches: [] });
+  const versus = (a, b) => ({
+    'Team1Players.CharacterIds': { $in: a },
+    'Team2Players.CharacterIds': { $in: b },
+  });
+  const conditions = [EXCLUDE_USER_SUBMITTED, { $or: [versus(first, second), versus(second, first)] }];
+  await sendPage(req, res, conditions, CHARACTER_LOOKUPS);
+});
 
-  aggregate.push({$match: {'GameId': ObjectId(req.query.queryValue)}});
-
-  aggregate.push({$sort: {'_id': -1}})
-  aggregate.push({$skip: skip});
-  aggregate.push({$limit: 5});  
-  
-  Match.aggregate(aggregate, function (error, matches) {
-    if (error) { console.error(error); }
-    res.send({
-      matches: matches
-    })
-  })
-}
-
-// Query Videos
-async function getMatchupVideos(req, res) {
-  var queries = [];
-
-  var skip = parseInt(req.query.skip) || 0;
-
-  const character1 = await resolveCharacterId(req.query.character1);
-  const character2 = await resolveCharacterId(req.query.character2);
-
-  if (!character1 || !character2) {
-    return res.status(400).send({ error: 'Invalid or unresolvable character identifiers' });
-  }
-
-  var aggregate = [
-    { $match: EXCLUDE_USER_SUBMITTED },
-    {
-      '$sort': {'_id': -1}
-    },{
-      '$lookup': {
-        'from': 'characters', 
-        'localField': 'Team1Players.CharacterIds', 
-        'foreignField': '_id', 
-        'as': 'Team1PlayerCharacters'
-      }
-    }, {
-      '$lookup': {
-        'from': 'characters', 
-        'localField': 'Team2Players.CharacterIds', 
-        'foreignField': '_id', 
-        'as': 'Team2PlayerCharacters'
-      }
-    }
-  ];
-  queries.push({
-      $and: [
-        {"Team1PlayerCharacters": { '$elemMatch': { '_id':  character1 } }},
-        {"Team2PlayerCharacters": { '$elemMatch': { '_id':  character2 } }}
-      ]
-  })
-
-  queries.push({
-      $and: [
-        {"Team1PlayerCharacters": { '$elemMatch': { '_id':  character2 } }},
-        {"Team2PlayerCharacters": { '$elemMatch': { '_id':  character1 } }}
-      ]
-  })
-
-  aggregate.push({$match: {$or: queries}});
-
-  aggregate.push({$skip: skip});
-  aggregate.push({$limit: 5});  
-  
-  Match.aggregate(aggregate, function (error, matches) {
-    if (error) { console.error(error); return res.status(500).send({ error: 'Query failed' }); }
-    res.send({
-      matches: matches
-    })
-  })
-}
-
-// Query Videos by player
-function getSlugMatchupVideos(req, res) {
-  var queries = [];
-
-  var skip =  parseInt(req.query.skip);
-  var aggregate = [
-    { $match: EXCLUDE_USER_SUBMITTED },
-    {
-      '$sort': 
-        {'_id': -1}
-      
-    },{
-      '$lookup': {
-        'from': 'characters', 
-        'localField': 'Team1Players.CharacterIds', 
-        'foreignField': '_id', 
-        'as': 'Team1PlayerCharacters'
-      }
-    }, {
-      '$lookup': {
-        'from': 'characters', 
-        'localField': 'Team2Players.CharacterIds', 
-        'foreignField': '_id', 
-        'as': 'Team2PlayerCharacters'
-      }
-    }
-  ];
-  var character1 = req.query.character1;
-  var character2 = req.query.character2;
-  queries.push({
-      $and: [
-        {"Team1PlayerCharacters": { '$elemMatch': { 'Slug': { $regex: new RegExp('^' + character1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') } }}},
-        {"Team2PlayerCharacters": { '$elemMatch': { 'Slug': { $regex: new RegExp('^' + character2.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') } }}}
-      ]
-  })
-
-  queries.push({
-      $and: [
-        {"Team1PlayerCharacters": { '$elemMatch': { 'Slug': { $regex: new RegExp('^' + character2.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') } }}},
-        {"Team2PlayerCharacters": { '$elemMatch': { 'Slug': { $regex: new RegExp('^' + character1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') } }}}
-      ]
-  })
-
-  aggregate.push({$match: {$or: queries}});
-
-  aggregate.push({$skip: skip});
-  aggregate.push({$limit: 5});  
-  
-  Match.aggregate(aggregate, function (error, matches) {
-    if (error) { console.error(error); }
-    res.send({
-      matches: matches
-    })
-  })
-}
 // Lean feed query — returns only _id array, no joins.
 // Used by the /matches browse page. Cards self-fetch their own display data.
 function queryMatchesFeed(req, res) {
@@ -878,7 +605,6 @@ module.exports = {
   patchMatches, 
   queryByCharacter, 
   getMatchupVideos,
-  getSlugMatchupVideos,
   queryByPlayer,
   queryByGame,
   queryMatchesFeed,

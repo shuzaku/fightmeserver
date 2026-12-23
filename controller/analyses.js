@@ -1,5 +1,6 @@
 var Analyses = require("../models/analyses");
 var ObjectId = require('mongodb').ObjectId;
+var escapeRegex = require('../utils/escape-regex');
 
 // Fetch all matches
 function getAnalysisByMatchId(req, res) {
@@ -19,7 +20,7 @@ function getAnalysisByMatchId(req, res) {
       } else if (names[i] === 'videoUrl') {
         // Match against the full stored URL (contains) or the bare youtube_id field
         var query = { $or: [
-          { videoUrl: { $regex: values[i], $options: 'i' } },
+          { videoUrl: { $regex: escapeRegex(values[i]), $options: 'i' } },
           { 'video_info.youtube_id': values[i] }
         ]};
         queries.push(query);

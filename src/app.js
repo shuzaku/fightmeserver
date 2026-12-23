@@ -1,5 +1,8 @@
 // Import routes
 const routes = require('../routes');
+const limits = require('../middleware/limits');
+const safeQuery = require('../middleware/safe-query');
+const { shortCache } = require('../middleware/short-cache');
 const prerenderMiddleware = require('../middleware/prerender');
 
 const schedule = require('node-schedule');
@@ -206,7 +209,7 @@ app.get('/api/health', (_req, res) => {
 
 // Use API routes — prefixed with /api/ to avoid colliding with Vue Router paths
 // e.g. GET /api/match/:id returns JSON; GET /match/:id falls through to the SPA
-app.use('/api', routes);
+app.use('/api', limits.general, limits.heavy, safeQuery, shortCache, routes);
 
 // ── Serve Vue SPA static files (if dist/ exists) ──────────────────────────
 // Build the Vue app (`npm run build`) and copy the dist/ folder here so the

@@ -14,6 +14,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Accounts = require('../models/accounts');
 const { requireFirebaseAuth, requireVerifiedEmail } = require('../utils/auth-middleware');
+const { signUps, anonymousWrites, submissions } = require('./limits');
 
 const Collections = require('../models/collections');
 const Gameplans = require('../models/gameplans');
@@ -61,6 +62,9 @@ const loadAccount = safely(async (req, res, next) => {
 
 const signedIn = [requireFirebaseAuth, requireVerifiedEmail, loadAccount];
 
+// For anything a user can add: capped per account, except for admins.
+const submitting = [...signedIn, submissions];
+
 const admin = [
     ...signedIn,
     (req, res, next) =>
@@ -104,7 +108,7 @@ const ownerOrAdmin = (Model, field) => [
 
 // Bulk variants of the create endpoints are import tools.
 const signedInBulkAdmin = [
-    ...signedIn,
+    ...submitting,
     (req, res, next) =>
         req.query.bulk && !isAdmin(req)
             ? deny(res, 403, 'admin_only', 'Only admins can import in bulk.')
@@ -199,19 +203,19 @@ rule('all', '/autostream/*', anyone);
 
 // Accounts. Sign-up happens before the email is verified, so it needs a valid
 // login but not a verified one; the service takes identity from the token.
-rule('post', '/accounts', requireFirebaseAuth);
+rule('post', '/accounts', signUps, requireFirebaseAuth);
 rule('get', '/accounts/:id', selfByUid);
 rule('put', '/accounts/:id', selfByAccountId);
 
 // Submissions, plus the lookups users can add to while filling one in.
-rule('post', '/video-validate', signedIn, stamp('SubmittedBy', 'UpdatedBy'));
-rule('post', '/comboClip', signedIn, stamp('SubmittedBy', 'UpdatedBy'));
-rule('post', '/montages', signedIn, stamp('SubmittedBy', 'UpdatedBy'));
+rule('post', '/video-validate', submitting, stamp('SubmittedBy', 'UpdatedBy'));
+rule('post', '/comboClip', submitting, stamp('SubmittedBy', 'UpdatedBy'));
+rule('post', '/montages', submitting, stamp('SubmittedBy', 'UpdatedBy'));
 rule('post', '/matches', signedInBulkAdmin, stamp('SubmittedBy', 'UpdatedBy'));
-rule('post', '/matchLogMatch', signedIn, stamp('SubmittedBy'));
+rule('post', '/matchLogMatch', submitting, stamp('SubmittedBy'));
 rule('post', '/player', signedInBulkAdmin, strip('AccountId'));
-rule('post', '/tags', signedIn);
-rule('post', '/creator', signedIn);
+rule('post', '/tags', submitting);
+rule('post', '/creator', submitting);
 
 // The review queue includes submitters' email addresses.
 rule('get', '/video-validate', admin);
@@ -220,41 +224,41 @@ rule('get', '/video-validate', admin);
 rule('get', '/notes', admin);
 rule('get', '/noteQuery', ownNotesOnly);
 rule('get', '/notes/:id', ownerOrAdmin(Notes, 'AuthorId'));
-rule('post', '/notes', signedIn, stamp('AuthorId'));
+rule('post', '/notes', submitting, stamp('AuthorId'));
 rule('put', '/notes/:id', ownerOrAdmin(Notes, 'AuthorId'));
 rule('delete', '/notes/:id', ownerOrAdmin(Notes, 'AuthorId'));
 
-rule('post', '/match-notes', signedIn, stamp('AuthorId'));
+rule('post', '/match-notes', submitting, stamp('AuthorId'));
 rule('put', '/match-notes/:id', ownerOrAdmin(MatchNotes, 'AuthorId'));
 rule('delete', '/match-notes/:id', ownerOrAdmin(MatchNotes, 'AuthorId'));
-rule('post', '/match-notes/:id/like', signedIn, stamp('UserId'));
-rule('post', '/match-notes/:id/report', signedIn, stamp('UserId'));
+rule('post', '/match-notes/:id/like', submitting, stamp('UserId'));
+rule('post', '/match-notes/:id/report', submitting, stamp('UserId'));
 
 rule('get', '/matchLogs', admin);
 rule('get', '/matchLogQuery', ownMatchLogQuery);
 rule('get', '/matchLogs/:id', ownerOrAdmin(MatchLogs, 'AuthorId'));
-rule('post', '/matchLogs', signedIn, stamp('AuthorId'));
+rule('post', '/matchLogs', submitting, stamp('AuthorId'));
 rule('put', '/matchLogs/:id', ownerOrAdmin(MatchLogs, 'AuthorId'));
 rule('delete', '/matchLogs/:id', ownerOrAdmin(MatchLogs, 'AuthorId'));
 
-rule('post', '/collections', signedIn, stamp('OwnerId'));
+rule('post', '/collections', submitting, stamp('OwnerId'));
 rule('put', '/collections/:id', ownerOrAdmin(Collections, 'OwnerId'));
 
 // The list route itself leaves out private gameplans that aren't the caller's.
 rule('get', '/gameplans', maybeSignedIn);
 rule('get', '/gameplans/:id', publicOrOwnGameplan);
-rule('post', '/gameplans', signedIn, stamp('OwnerId'));
+rule('post', '/gameplans', submitting, stamp('OwnerId'));
 rule('put', '/gameplans/:id', ownerOrAdmin(Gameplans, 'OwnerId'));
 rule('delete', '/gameplans/:id', ownerOrAdmin(Gameplans, 'OwnerId'));
 
-rule('post', '/tier-lists', signedIn, stamp('OwnerId'), strip('_id', 'Views', 'Likes'));
-rule('post', '/tier-lists/:id/like', signedIn, stamp('userId'));
-rule('post', '/tier-lists/:id/view', anyone);
+rule('post', '/tier-lists', submitting, stamp('OwnerId'), strip('_id', 'Views', 'Likes'));
+rule('post', '/tier-lists/:id/like', submitting, stamp('userId'));
+rule('post', '/tier-lists/:id/view', anonymousWrites);
 
 // Player profile links. Approving, rejecting and linking directly are left to
 // the admin-only default below.
 rule('get', '/player-link-requests', ownLinkRequests);
-rule('post', '/player-link-requests', signedIn, stamp('AccountId'));
+rule('post', '/player-link-requests', submitting, stamp('AccountId'));
 rule('delete', '/player-link-requests/:id', ownLinkRequests);
 rule('delete', '/players/:id/account', ownerOrAdmin(Players, 'AccountId'));
 

@@ -13,7 +13,7 @@ router.put('/matches/', matchController.patchMatches);
 router.get('/matchesCharacter/', matchController.queryByCharacter);
 router.get('/matchesPlayer/', matchController.queryByPlayer);
 router.get('/characterMatchup', matchController.getMatchupVideos);
-router.get('/characterSlugMatchup', matchController.getSlugMatchupVideos);
+router.get('/characterSlugMatchup', matchController.getMatchupVideos);
 router.get('/matchesGame/', matchController.queryByGame);
 router.get('/matchesFeed', matchController.queryMatchesFeed);
 router.get('/matchesTeam', matchController.queryByTeam);
