@@ -14,12 +14,12 @@
 var TournamentEntrant = require('../models/tournament-entrants');
 var Player = require('../models/players');
 var Tournament = require('../models/tournaments');
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 
 function safeObjectId(value) {
     if (!value) return null;
     try {
-        return /^[0-9a-fA-F]{24}$/.test(String(value)) ? ObjectId(String(value)) : null;
+        return /^[0-9a-fA-F]{24}$/.test(String(value)) ? new ObjectId(String(value)) : null;
     } catch (e) {
         return null;
     }
@@ -139,11 +139,7 @@ function linkIdentityToPlayer(startggPlayerId, playerId) {
                         },
                     }
                 ).then(function (result) {
-                    // Mongoose 5 reports nModified; modifiedCount is 6+.
-                    var modified =
-                        typeof result.nModified === 'number'
-                            ? result.nModified
-                            : result.modifiedCount || 0;
+                    var modified = result.modifiedCount || 0;
 
                     resolve({
                         success: true,

@@ -1,5 +1,6 @@
 var Creator = require("../models/creators");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 // Add new creator
 function addCreator(creatorData) {
@@ -12,7 +13,7 @@ function addCreator(creatorData) {
             YoutubeId: creatorData.YoutubeId
         });
 
-        new_creator.save(function (error, creator) {
+        withCallback(new_creator.save(), function (error, creator) {
             if (error) {
                 reject(error);
             } else {
@@ -29,20 +30,20 @@ function addCreator(creatorData) {
 // Fetch all creators
 function getCreators() {
     return new Promise((resolve, reject) => {
-        Creator.find({}, 'Name LogoUrl YoutubeUrl YoutubeId', function (error, creators) {
+        withCallback(Creator.find({}, 'Name LogoUrl YoutubeUrl YoutubeId').sort({_id: -1}), function (error, creators) {
             if (error) {
                 reject(error);
             } else {
                 resolve({creators: creators});
             }
-        }).sort({_id: -1});
+        });
     });
 }
 
 // Fetch single creator
 function getCreator(creatorId) {
     return new Promise((resolve, reject) => {
-        Creator.findById(creatorId, 'Name LogoUrl YoutubeUrl YoutubeId', function (error, creator) {
+        withCallback(Creator.findById(creatorId, 'Name LogoUrl YoutubeUrl YoutubeId'), function (error, creator) {
             if (error) {
                 reject(error);
             } else {
@@ -55,7 +56,7 @@ function getCreator(creatorId) {
 // Update a creator
 function updateCreator(creatorId, creatorData) {
     return new Promise((resolve, reject) => {
-        Creator.findById(creatorId, 'Name LogoUrl YoutubeUrl YoutubeId', function (error, creator) {
+        withCallback(Creator.findById(creatorId, 'Name LogoUrl YoutubeUrl YoutubeId'), function (error, creator) {
             if (error) {
                 reject(error);
                 return;
@@ -66,7 +67,7 @@ function updateCreator(creatorId, creatorData) {
             creator.YoutubeUrl = creatorData.YoutubeUrl;
             creator.YoutubeId = creatorData.YoutubeId;
 
-            creator.save(function (error) {
+            withCallback(creator.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -80,9 +81,9 @@ function updateCreator(creatorId, creatorData) {
 // Delete a creator
 function deleteCreator(creatorId) {
     return new Promise((resolve, reject) => {
-        Creator.remove({
+        withCallback(Creator.deleteOne({
             _id: creatorId
-        }, function (err, creator) {
+        }), function (err, creator) {
             if (err) {
                 reject(err);
             } else {

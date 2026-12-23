@@ -1,13 +1,14 @@
 var MatchNote = require("../models/match-notes");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var { cleanNoteHtml } = require('../utils/clean-note-html');
+var withCallback = require('../utils/with-callback');
 
 // Add new match note
 function addMatchNote(req, res) {
   var MatchId = null;
   if (req.body.MatchId) {
     try {
-      MatchId = ObjectId(req.body.MatchId);
+      MatchId = new ObjectId(req.body.MatchId);
     } catch (e) {
       return res.status(400).send({
         success: false,
@@ -16,7 +17,7 @@ function addMatchNote(req, res) {
       });
     }
   }
-  var AuthorId = ObjectId(req.body.AuthorId);
+  var AuthorId = new ObjectId(req.body.AuthorId);
   var Content = cleanNoteHtml(req.body.Content);
   if (!Content) {
     return res.status(400).send({
@@ -26,7 +27,7 @@ function addMatchNote(req, res) {
   }
   var Heading = req.body.Heading || null;
   var Timestamp = req.body.Timestamp ? Number(req.body.Timestamp) : null;
-  var GameId = req.body.GameId ? ObjectId(req.body.GameId) : null;
+  var GameId = req.body.GameId ? new ObjectId(req.body.GameId) : null;
   var Tags = req.body.Tags || [];
   var VideoUrl = req.body.VideoUrl != null && String(req.body.VideoUrl).trim() !== ''
     ? String(req.body.VideoUrl).trim()
@@ -50,7 +51,7 @@ function addMatchNote(req, res) {
     Tags: Tags
   });
 
-  newMatchNote.save(function (error, matchNote) {
+  withCallback(newMatchNote.save(), function (error, matchNote) {
     if (error) {
       console.log(error);
       return res.status(500).send({
@@ -86,9 +87,9 @@ function queryMatchNotes(req, res) {
     for (var i = 0; i < names.length; i++) {
       var query = {};
       if (names[i] === 'MatchId' || names[i] === 'AuthorId' || names[i] === 'GameId' || names[i] === 'ParentNoteId') {
-        query[names[i]] = { '$eq': ObjectId(values[i]) };
+        query[names[i]] = { '$eq': new ObjectId(values[i]) };
       } else if (names[i] === 'Id') {
-        query['_id'] = { '$eq': ObjectId(values[i]) };
+        query['_id'] = { '$eq': new ObjectId(values[i]) };
       } else {
         query[names[i]] = { '$eq': values[i] };
       }
@@ -100,12 +101,12 @@ function queryMatchNotes(req, res) {
   var finalQuery = { $and: [...queries, { IsDeleted: false }] };
 
   if (queries.length > 0) {
-    MatchNote.find(finalQuery)
+    withCallback(MatchNote.find(finalQuery)
       .populate('AuthorId', 'DisplayName')
       .populate('GameId', 'Title')
       .select('MatchId VideoUrl AuthorId Content Heading Timestamp Likes LikedBy IsPinned IsEdited IsDeleted DeletedAt ReportCount ReportedBy ParentNoteId ReplyCount Tags GameId CreatedAt UpdatedAt')
       .sort({ IsPinned: -1, Timestamp: 1, CreatedAt: -1 })
-      .exec(function (error, matchNotes) {
+      .exec(), function (error, matchNotes) {
         if (error) {
           console.error(error);
           return res.status(500).send({
@@ -119,12 +120,12 @@ function queryMatchNotes(req, res) {
         });
       });
   } else {
-    MatchNote.find({ IsDeleted: false })
+    withCallback(MatchNote.find({ IsDeleted: false })
       .populate('AuthorId', 'DisplayName')
       .populate('GameId', 'Title')
       .select('MatchId VideoUrl AuthorId Content Heading Timestamp Likes LikedBy IsPinned IsEdited IsDeleted DeletedAt ReportCount ReportedBy ParentNoteId ReplyCount Tags GameId CreatedAt UpdatedAt')
       .sort({ IsPinned: -1, Timestamp: 1, CreatedAt: -1 })
-      .exec(function (error, matchNotes) {
+      .exec(), function (error, matchNotes) {
         if (error) {
           console.error(error);
           return res.status(500).send({
@@ -142,12 +143,12 @@ function queryMatchNotes(req, res) {
 
 // Fetch all match notes
 function getMatchNotes(req, res) {
-  MatchNote.find({ IsDeleted: false })
+  withCallback(MatchNote.find({ IsDeleted: false })
     .populate('AuthorId', 'DisplayName')
     .populate('GameId', 'Title')
     .select('MatchId VideoUrl AuthorId Content Heading Timestamp Likes LikedBy IsPinned IsEdited IsDeleted DeletedAt ReportCount ReportedBy ParentNoteId ReplyCount Tags GameId CreatedAt UpdatedAt')
     .sort({ IsPinned: -1, Timestamp: 1, CreatedAt: -1 })
-    .exec(function (error, matchNotes) {
+    .exec(), function (error, matchNotes) {
       if (error) {
         console.error(error);
         return res.status(500).send({
@@ -164,11 +165,11 @@ function getMatchNotes(req, res) {
 
 // Fetch single match note
 function getMatchNote(req, res) {
-  MatchNote.findById(req.params.id)
+  withCallback(MatchNote.findById(req.params.id)
     .populate('AuthorId', 'DisplayName')
     .populate('GameId', 'Title')
     .select('MatchId VideoUrl AuthorId Content Heading Timestamp Likes LikedBy IsPinned IsEdited IsDeleted DeletedAt ReportCount ReportedBy ParentNoteId ReplyCount Tags GameId CreatedAt UpdatedAt')
-    .exec(function (error, matchNote) {
+    .exec(), function (error, matchNote) {
       if (error) {
         console.error(error);
         return res.status(500).send({
@@ -197,7 +198,7 @@ function updateMatchNote(req, res) {
     });
   }
 
-  MatchNote.findById(req.params.id, function (error, matchNote) {
+  withCallback(MatchNote.findById(req.params.id), function (error, matchNote) {
     if (error) {
       console.log(error);
       return res.status(500).send({
@@ -231,12 +232,12 @@ function updateMatchNote(req, res) {
       matchNote.Tags = req.body.Tags;
     }
     if (req.body.GameId !== undefined) {
-      matchNote.GameId = req.body.GameId ? ObjectId(req.body.GameId) : null;
+      matchNote.GameId = req.body.GameId ? new ObjectId(req.body.GameId) : null;
     }
 
     matchNote.UpdatedAt = new Date();
 
-    matchNote.save(function (error) {
+    withCallback(matchNote.save(), function (error) {
       if (error) {
         console.log(error);
         return res.status(500).send({
@@ -255,10 +256,10 @@ function updateMatchNote(req, res) {
 
 // Like/Unlike a match note
 function toggleLikeMatchNote(req, res) {
-  var matchNoteId = ObjectId(req.params.id);
-  var userId = ObjectId(req.body.UserId);
+  var matchNoteId = new ObjectId(req.params.id);
+  var userId = new ObjectId(req.body.UserId);
 
-  MatchNote.findById(matchNoteId, function (error, matchNote) {
+  withCallback(MatchNote.findById(matchNoteId), function (error, matchNote) {
     if (error) {
       console.log(error);
       return res.status(500).send({
@@ -288,7 +289,7 @@ function toggleLikeMatchNote(req, res) {
       matchNote.Likes = Math.max(0, matchNote.Likes - 1);
     }
 
-    matchNote.save(function (error) {
+    withCallback(matchNote.save(), function (error) {
       if (error) {
         console.log(error);
         return res.status(500).send({
@@ -308,10 +309,10 @@ function toggleLikeMatchNote(req, res) {
 
 // Report a match note
 function reportMatchNote(req, res) {
-  var matchNoteId = ObjectId(req.params.id);
-  var userId = ObjectId(req.body.UserId);
+  var matchNoteId = new ObjectId(req.params.id);
+  var userId = new ObjectId(req.body.UserId);
 
-  MatchNote.findById(matchNoteId, function (error, matchNote) {
+  withCallback(MatchNote.findById(matchNoteId), function (error, matchNote) {
     if (error) {
       console.log(error);
       return res.status(500).send({
@@ -337,7 +338,7 @@ function reportMatchNote(req, res) {
       matchNote.ReportCount = matchNote.ReportCount + 1;
     }
 
-    matchNote.save(function (error) {
+    withCallback(matchNote.save(), function (error) {
       if (error) {
         console.log(error);
         return res.status(500).send({
@@ -356,7 +357,7 @@ function reportMatchNote(req, res) {
 
 // Delete a match note (soft delete)
 function deleteMatchNote(req, res) {
-  MatchNote.findById(req.params.id, function (error, matchNote) {
+  withCallback(MatchNote.findById(req.params.id), function (error, matchNote) {
     if (error) {
       console.log(error);
       return res.status(500).send({
@@ -375,7 +376,7 @@ function deleteMatchNote(req, res) {
     matchNote.IsDeleted = true;
     matchNote.DeletedAt = new Date();
 
-    matchNote.save(function (error) {
+    withCallback(matchNote.save(), function (error) {
       if (error) {
         console.log(error);
         return res.status(500).send({

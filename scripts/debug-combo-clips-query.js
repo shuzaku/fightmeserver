@@ -8,7 +8,7 @@ const dbUsername = process.env.DB_USERNAME;
 const dbPassword = process.env.DB_PASSWORD;
 const connectionString = `mongodb+srv://${dbUsername}:${dbPassword}@cluster0.vdh52.mongodb.net/Fighters-Edge?retryWrites=true&w=majority`;
 
-mongoose.connect(connectionString, { useNewUrlParser: true, useUnifiedTopology: true });
+mongoose.connect(connectionString);
 
 async function debugQuery() {
     try {
@@ -21,7 +21,7 @@ async function debugQuery() {
         console.log('\n1. Total combo-clips in database:', totalClips);
 
         // Step 2: Check if there are combos with this CharacterId
-        const combosWithCharacter = await Combo.find({ CharacterId: mongoose.Types.ObjectId(characterId) });
+        const combosWithCharacter = await Combo.find({ CharacterId: new mongoose.Types.ObjectId(characterId) });
         console.log('\n2. Combos with CharacterId:', combosWithCharacter.length);
         if (combosWithCharacter.length > 0) {
             console.log('   Sample combo IDs:', combosWithCharacter.slice(0, 3).map(c => c._id.toString()));
@@ -72,7 +72,7 @@ async function debugQuery() {
 
         // Now add the match
         aggregate.push({
-            '$match': { 'Combo.CharacterId': mongoose.Types.ObjectId(characterId) }
+            '$match': { 'Combo.CharacterId': new mongoose.Types.ObjectId(characterId) }
         });
 
         const resultsWithMatch = await ComboClip.aggregate(aggregate);

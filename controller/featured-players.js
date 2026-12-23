@@ -1,5 +1,6 @@
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var FeaturedPlayer = require("../models/featured-players");
+var withCallback = require('../utils/with-callback');
 
 // Fetch all tournament
 function getFeaturedPlayers(req, res) {
@@ -13,7 +14,7 @@ function getFeaturedPlayers(req, res) {
     }
   ]
 
-  FeaturedPlayer.aggregate(aggregate, function (error, featuredPlayers) {
+  withCallback(FeaturedPlayer.aggregate(aggregate), function (error, featuredPlayers) {
     if (error) { console.error(error); }
     res.send({
       featuredPlayers: featuredPlayers

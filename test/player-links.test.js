@@ -18,15 +18,14 @@ const matches = (doc, filter) => Object.entries(filter).every(([k, v]) =>
 
 for (const [Model, docs] of stores) {
     const find = (filter) => docs.find((d) => matches(d, filter)) || null;
-    // Works as a promise, a callback, or a select().lean() chain.
-    const result = (value, done) => {
-        if (done) return done(null, value);
+    // Works as a promise or a select().lean() chain.
+    const result = (value) => {
         const p = Promise.resolve(value);
         p.select = () => p; p.lean = () => p; p.populate = () => p;
         return p;
     };
-    Model.findOne = (f, done) => result(find(f), done);
-    Model.findById = (id, done) => result(find({ _id: id }), done);
+    Model.findOne = (f) => result(find(f));
+    Model.findById = (id) => result(find({ _id: id }));
     Model.exists = async (f) => Boolean(find(f));
     Model.countDocuments = async (f) => docs.filter((d) => matches(d, f)).length;
     Model.deleteOne = async (f) => { docs.splice(docs.indexOf(find(f)), 1); };
@@ -35,11 +34,10 @@ for (const [Model, docs] of stores) {
         if (u.$set) d.set(u.$set);
         if (u.$pull) Object.entries(u.$pull).forEach(([k, v]) => d[k].pull(v));
     });
-    Model.prototype.save = async function (done) {
+    Model.prototype.save = async function () {
         const err = this.validateSync();
         if (err) throw err;
         if (!docs.includes(this)) docs.push(this);
-        if (done) return done(null, this);
         return this;
     };
 }

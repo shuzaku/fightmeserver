@@ -14,7 +14,7 @@
  *   /tournament/:id     → website card
  */
 
-const { ObjectId } = require('mongodb');
+const { ObjectId } = require('mongoose').Types;
 const Match      = require('../models/matches');
 const Player     = require('../models/players');
 const Character  = require('../models/characters');

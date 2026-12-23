@@ -87,8 +87,6 @@ async function run() {
     '?retryWrites=true&w=majority';
 
   await mongoose.connect(connStr, {
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
     serverSelectionTimeoutMS: 15000,
   });
 

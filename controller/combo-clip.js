@@ -1,13 +1,14 @@
 var ComboClip = require("../models/combo-clips");
 var Character = require("../models/characters");
 var creatorResolve = require("../service/creator-resolve-service");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 var OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
 function safeObjectId(val) {
   if (OBJECT_ID_RE.test(String(val))) {
-    try { return ObjectId(val); } catch(e) { return null; }
+    try { return new ObjectId(val); } catch(e) { return null; }
   }
   return null;
 }
@@ -15,7 +16,7 @@ function safeObjectId(val) {
 async function addComboClip(req, res) {
   var data = req.body;
   var tags = Array.isArray(data.Tags)
-    ? data.Tags.map((t) => { try { return ObjectId(t); } catch(e) { return t; } })
+    ? data.Tags.map((t) => { try { return new ObjectId(t); } catch(e) { return t; } })
     : [];
 
   // Upsert content creator from the video's channel / Twitter profile URL.
@@ -44,7 +45,7 @@ async function addComboClip(req, res) {
     SubmittedBy: data.SubmittedBy,
   });
 
-  newClip.save(function (error, clip) {
+  withCallback(newClip.save(), function (error, clip) {
     if (error) { console.error(error); return res.status(500).json({ error: error.message }); }
     res.json({ success: true, id: clip._id });
   });
@@ -53,10 +54,10 @@ async function addComboClip(req, res) {
 function patchComboClip(req, res) {
   var data = req.body;
   var tags = Array.isArray(data.Tags)
-    ? data.Tags.map((t) => { try { return ObjectId(t); } catch(e) { return t; } })
+    ? data.Tags.map((t) => { try { return new ObjectId(t); } catch(e) { return t; } })
     : [];
 
-  ComboClip.findById(req.params.id, function (error, clip) {
+  withCallback(ComboClip.findById(req.params.id), function (error, clip) {
     if (error) { return res.status(500).json({ error: error.message }); }
     if (!clip) { return res.status(404).json({ error: 'Not found' }); }
 
@@ -71,7 +72,7 @@ function patchComboClip(req, res) {
     clip.EndTime = data.EndTime;
     clip.UpdatedBy = data.UpdatedBy;
 
-    clip.save(function (err) {
+    withCallback(clip.save(), function (err) {
       if (err) { return res.status(500).json({ error: err.message }); }
       res.json({ success: true });
     });
@@ -79,7 +80,7 @@ function patchComboClip(req, res) {
 }
 
 function deleteComboClip(req, res) {
-  ComboClip.deleteOne({ _id: req.params.id }, function (error) {
+  withCallback(ComboClip.deleteOne({ _id: req.params.id }), function (error) {
     if (error) { return res.status(500).json({ error: error.message }); }
     res.json({ success: true });
   });
@@ -121,7 +122,7 @@ function getComboClip(req, res) {
     }
   ];
 
-  ComboClip.aggregate(aggregate, function (error, comboClip) {
+  withCallback(ComboClip.aggregate(aggregate), function (error, comboClip) {
     if (error) { console.error(error); return res.status(500).json({ error: error.message }); }
     res.json({ comboClip: comboClip });
   });
@@ -179,7 +180,7 @@ function queryComboClips(req, res) {
 
   var runQuery = function (characterIdFilter, gameIdFilter) {
     var aggregate = buildAggregate(characterIdFilter, gameIdFilter);
-    ComboClip.aggregate(aggregate, function (error, comboClips) {
+    withCallback(ComboClip.aggregate(aggregate), function (error, comboClips) {
       if (error) { console.error(error); return res.status(500).json({ error: error.message }); }
       res.json({ comboClips: comboClips });
     });
@@ -191,7 +192,7 @@ function queryComboClips(req, res) {
       runQuery(charObjectId, null);
     } else {
       // Treat as slug — look up character first
-      Character.findOne({ Slug: queryValue }, '_id', function (err, character) {
+      withCallback(Character.findOne({ Slug: queryValue }, '_id'), function (err, character) {
         if (err || !character) {
           return res.json({ comboClips: [] });
         }

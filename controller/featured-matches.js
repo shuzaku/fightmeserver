@@ -1,16 +1,17 @@
 var FeaturedMatch = require("../models/featured-matches");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var { parseLimit, parseSkip, parseSortWithDirection } = require("../utils/query-utils");
+var withCallback = require('../utils/with-callback');
 
 function getFeaturedMatches(req, res) {
   var limit = parseLimit(req, 10, 50);
   var skip = parseSkip(req);
   var sortObj = parseSortWithDirection(req, '_id', -1);
 
-  FeaturedMatch.find({}, 'VideoUrl MatchId GameIds CreatorId', function (error, video) {
+  withCallback(FeaturedMatch.find({}, 'VideoUrl MatchId GameIds CreatorId').sort(sortObj).skip(skip).limit(limit), function (error, video) {
     if (error) { console.error(error); }
     res.send({ video });
-  }).sort(sortObj).skip(skip).limit(limit);
+  });
 }
 
 // Add a match to featured
@@ -25,12 +26,12 @@ function addFeaturedMatch(req, res) {
 
   var creatorObjId = null;
   if (creatorId) {
-    try { creatorObjId = ObjectId(creatorId); } catch (e) {}
+    try { creatorObjId = new ObjectId(creatorId); } catch (e) {}
   }
 
   var gameObjIds = [];
   gameIds.forEach(function (gid) {
-    try { gameObjIds.push(ObjectId(gid)); } catch (e) {}
+    try { gameObjIds.push(new ObjectId(gid)); } catch (e) {}
   });
 
   var newFeaturedMatch = new FeaturedMatch({
@@ -39,7 +40,7 @@ function addFeaturedMatch(req, res) {
     CreatorId: creatorObjId,
   });
 
-  newFeaturedMatch.save(function (error, doc) {
+  withCallback(newFeaturedMatch.save(), function (error, doc) {
     if (error) { console.error(error); return res.status(500).send({ error }); }
     res.send({ success: true, featuredMatch: doc });
   });
@@ -49,11 +50,11 @@ function addFeaturedMatch(req, res) {
 function removeFeaturedMatch(req, res) {
   var matchId = req.params.matchId;
   var id;
-  try { id = ObjectId(matchId); } catch (e) {
+  try { id = new ObjectId(matchId); } catch (e) {
     return res.status(400).send({ error: 'Invalid matchId' });
   }
 
-  FeaturedMatch.findOneAndDelete({ MatchId: id }, function (error) {
+  withCallback(FeaturedMatch.findOneAndDelete({ MatchId: id }), function (error) {
     if (error) { console.error(error); return res.status(500).send({ error }); }
     res.send({ success: true });
   });
@@ -63,11 +64,11 @@ function removeFeaturedMatch(req, res) {
 function isFeaturedMatch(req, res) {
   var matchId = req.params.matchId;
   var id;
-  try { id = ObjectId(matchId); } catch (e) {
+  try { id = new ObjectId(matchId); } catch (e) {
     return res.status(400).send({ error: 'Invalid matchId' });
   }
 
-  FeaturedMatch.exists({ MatchId: id }, function (error, exists) {
+  withCallback(FeaturedMatch.exists({ MatchId: id }), function (error, exists) {
     if (error) { console.error(error); return res.status(500).send({ error }); }
     res.send({ isFeatured: !!exists });
   });

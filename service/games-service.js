@@ -1,5 +1,6 @@
 var Game = require("../models/games");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 function safeObjectId(value) {
     if (!value || value === 'null' || value === 'undefined' || value === '') {
@@ -7,7 +8,7 @@ function safeObjectId(value) {
     }
     try {
         if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
-            return ObjectId(value);
+            return new ObjectId(value);
         }
         return null;
     } catch (e) {
@@ -19,7 +20,7 @@ function safeObjectId(value) {
 function addGame(gameData) {
     return new Promise((resolve, reject) => {
         // First check if game title already exists
-        Game.findOne({ Title: gameData.Title }, function(error, existingGame) {
+        withCallback(Game.findOne({ Title: gameData.Title }), function(error, existingGame) {
             if (error) {
                 reject(error);
                 return;
@@ -44,7 +45,7 @@ function addGame(gameData) {
                 ReleaseDate: gameData.ReleaseDate
             });
 
-            new_game.save(function (error, savedGame) {
+            withCallback(new_game.save(), function (error, savedGame) {
                 if (error) {
                     reject(error);
                 } else {
@@ -62,20 +63,20 @@ function addGame(gameData) {
 // Fetch all games
 function getGames() {
     return new Promise((resolve, reject) => {
-        Game.find({}, 'Title LogoUrl CoverArt Abbreviation ReleaseDate', function (error, games) {
+        withCallback(Game.find({}, 'Title LogoUrl CoverArt Abbreviation ReleaseDate').sort({ReleaseDate: 1}), function (error, games) {
             if (error) {
                 reject(error);
             } else {
                 resolve({games: games});
             }
-        }).sort({ReleaseDate: 1});
+        });
     });
 }
 
 // Fetch single game
 function getGame(gameId) {
     return new Promise((resolve, reject) => {
-        Game.findById(gameId, 'Title LogoUrl FeaturedCharacter NewCharacter Banner Abbreviation', function (error, game) {
+        withCallback(Game.findById(gameId, 'Title LogoUrl FeaturedCharacter NewCharacter Banner Abbreviation'), function (error, game) {
             if (error) {
                 reject(error);
             } else {
@@ -108,21 +109,21 @@ function queryGame(queryParams) {
         }
 
         if (queries.length > 1) {
-            Game.find({$or: queries}, 'Title LogoUrl CoverArt ReleaseDate IsFeatured Abbreviation', function (error, games) {
+            withCallback(Game.find({$or: queries}, 'Title LogoUrl CoverArt ReleaseDate IsFeatured Abbreviation').sort({ReleaseDate: 1}), function (error, games) {
                 if (error) {
                     reject(error);
                 } else {
                     resolve({games: games});
                 }
-            }).sort({ReleaseDate: 1});
+            });
         } else {
-            Game.find(queries[0], 'Title LogoUrl CoverArt ReleaseDate IsFeatured Abbreviation', function (error, games) {
+            withCallback(Game.find(queries[0], 'Title LogoUrl CoverArt ReleaseDate IsFeatured Abbreviation').sort({ReleaseDate: 1}), function (error, games) {
                 if (error) {
                     reject(error);
                 } else {
                     resolve({games: games});
                 }
-            }).sort({ReleaseDate: 1});
+            });
         }
     });
 }
@@ -130,7 +131,7 @@ function queryGame(queryParams) {
 // Update a game
 function updateGame(gameId, gameData) {
     return new Promise((resolve, reject) => {
-        Game.findById(gameId, 'Title Logo', function (error, game) {
+        withCallback(Game.findById(gameId, 'Title Logo'), function (error, game) {
             if (error) {
                 reject(error);
                 return;
@@ -138,7 +139,7 @@ function updateGame(gameId, gameData) {
 
             game.Title = gameData.GameTitle;
             game.Logo = gameData.Logo;
-            game.save(function (error) {
+            withCallback(game.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -152,9 +153,9 @@ function updateGame(gameId, gameData) {
 // Delete a game
 function deleteGame(gameId) {
     return new Promise((resolve, reject) => {
-        Game.remove({
+        withCallback(Game.deleteOne({
             _id: gameId
-        }, function (err, game) {
+        }), function (err, game) {
             if (err) {
                 reject(err);
             } else {

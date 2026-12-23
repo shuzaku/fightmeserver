@@ -1,5 +1,6 @@
 var Event = require("../models/events");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 // Add new event
 function addEvent(req, res) {
@@ -17,7 +18,7 @@ function addEvent(req, res) {
     ImageUrl: ImageUrl
   })
 
-  new_event.save(function (error, event) {
+  withCallback(new_event.save(), function (error, event) {
     if (error) {
       console.log(error)
     }
@@ -30,17 +31,17 @@ function addEvent(req, res) {
 
 // Fetch all events
 function getEvents(req, res) {
-  Event.find({}, 'Name Url Date Type ImageUrl', function (error, events) {
+  withCallback(Event.find({}, 'Name Url Date Type ImageUrl').sort({ _id: -1 }), function (error, events) {
     if (error) { console.error(error); }
     res.send({
       events: events
     })
-  }).sort({ _id: -1 })
+  })
 }
 
 // Fetch single event
 function getEvent(req, res) {
-  Event.findById(req.params.id, 'Name Url Date Type ImageUrl', function (error, event) {
+  withCallback(Event.findById(req.params.id, 'Name Url Date Type ImageUrl'), function (error, event) {
     if (error) { console.error(error); }
     res.send(event)
   })
@@ -49,7 +50,7 @@ function getEvent(req, res) {
 // Update a event
 function updateEvent(req, res) {
   var db = req.db;
-  Event.findById(req.params.id, 'Name Url Date Type ImageUrl', function (error, event) {
+  withCallback(Event.findById(req.params.id, 'Name Url Date Type ImageUrl'), function (error, event) {
     if (error) { console.error(error); }
 
     event.Name = req.body.Name;
@@ -58,7 +59,7 @@ function updateEvent(req, res) {
     event.ImageUrl = req.body.ImageUrl;
     event.Date = req.body.Date;
 
-    event.save(function (error) {
+    withCallback(event.save(), function (error) {
       if (error) {
         console.log(error)
       }
@@ -71,9 +72,9 @@ function updateEvent(req, res) {
 
 // Delete a event
 function deleteEvent(req, res) {
-  Event.remove({
+  withCallback(Event.deleteOne({
     _id: req.params.id
-  }, function (err, event) {
+  }), function (err, event) {
     if (err)
       res.send(err)
     res.send({

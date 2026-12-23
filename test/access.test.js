@@ -287,7 +287,7 @@ test('sign-up takes identity from the login and never grants admin', async () =>
     const mailer = require('nodemailer');
     mailer.createTransporter = mailer.createTransport = () => ({ sendMail: async () => ({}) });
     let saved = null;
-    Accounts.prototype.save = function (done) { saved = this; done(null); };
+    Accounts.prototype.save = async function () { saved = this; return this; };
     const { addAccount } = require('../service/accounts-service');
     const claim = { DisplayName: 'New', Email: 'fake@example.test', Uid: ADMIN.Uid, AccountType: 'admin' };
 

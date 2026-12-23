@@ -1,12 +1,13 @@
 var Article = require("../models/articles");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 // Add new article
 function addArticle(req, res) {
   var Title = req.body.Title;
   var FeaturedImage = req.body.FeaturedImage
   var Content = req.body.Content;
-  var AuthorId =  ObjectId(req.body.AuthorId);
+  var AuthorId =  new ObjectId(req.body.AuthorId);
 
   var new_article = new Article({
     Title: Title,
@@ -15,7 +16,7 @@ function addArticle(req, res) {
     AuthorId: AuthorId
   })
 
-  new_article.save(function (error, article) {
+  withCallback(new_article.save(), function (error, article) {
     if (error) {
       console.log(error)
     }
@@ -28,17 +29,17 @@ function addArticle(req, res) {
 
 // Fetch all articles
 function getArticles(req, res) {
-  Article.find({}, 'Title FeaturedImage Content AuthorId', function (error, articles) {
+  withCallback(Article.find({}, 'Title FeaturedImage Content AuthorId').sort({ _id: -1 }), function (error, articles) {
     if (error) { console.error(error); }
     res.send({
       articles: articles
     })
-  }).sort({ _id: -1 })
+  })
 }
 
 // Fetch single article
 function getArticle(req, res) {
-  Article.findById(req.params.id, 'Title FeaturedImage Content AuthorId', function (error, article) {
+  withCallback(Article.findById(req.params.id, 'Title FeaturedImage Content AuthorId'), function (error, article) {
     if (error) { console.error(error); }
     res.send(article)
   })
@@ -47,7 +48,7 @@ function getArticle(req, res) {
 // Update a article
 function updateArticle(req, res) {
   var db = req.db;
-  Article.findById(req.params.id, 'Title FeaturedImage Content AuthorId', function (error, article) {
+  withCallback(Article.findById(req.params.id, 'Title FeaturedImage Content AuthorId'), function (error, article) {
     if (error) { console.error(error); }
 
     article.Title = req.body.Title;
@@ -55,7 +56,7 @@ function updateArticle(req, res) {
     article.Content = req.body.Content;
     article.AuthorId = req.body.AuthorId;
 
-    article.save(function (error) {
+    withCallback(article.save(), function (error) {
       if (error) {
         console.log(error)
       }
@@ -68,9 +69,9 @@ function updateArticle(req, res) {
 
 // Delete a article
 function deleteArticle(req, res) {
-  Article.remove({
+  withCallback(Article.deleteOne({
     _id: req.params.id
-  }, function (err, article) {
+  }), function (err, article) {
     if (err)
       res.send(err)
     res.send({

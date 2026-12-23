@@ -55,8 +55,8 @@ async function run() {
   });
 
   console.log('\nUpdate result:');
-  console.log('  matchedCount:', result.matchedCount ?? result.n);
-  console.log('  modifiedCount:', result.modifiedCount ?? result.nModified);
+  console.log('  matchedCount:', result.matchedCount);
+  console.log('  modifiedCount:', result.modifiedCount);
 
   await mongoose.disconnect();
   process.exit(0);

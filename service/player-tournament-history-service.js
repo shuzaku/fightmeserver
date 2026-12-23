@@ -5,7 +5,7 @@
 var Tournament = require("../models/tournaments");
 var TournamentEntrant = require("../models/tournament-entrants");
 var TournamentSet = require("../models/tournament-sets");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 
 function toObjectId(val, fieldLabel) {
     if (val == null || val === '') return undefined;

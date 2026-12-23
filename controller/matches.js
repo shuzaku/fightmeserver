@@ -2,9 +2,10 @@ var Match = require("../models/matches");
 var Character = require("../models/characters");
 var creatorResolve = require("../service/creator-resolve-service");
 var Player = require("../models/players");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var escapeRegex = require('../utils/escape-regex');
 var { parseLimit, parseSkip } = require('../utils/query-utils');
+var withCallback = require('../utils/with-callback');
 
 function safeObjectId(value) {
   try { return new ObjectId(String(value)); } catch (e) { return null; }
@@ -18,7 +19,7 @@ const EXCLUDE_USER_SUBMITTED = { Origin: { $ne: 'user-submitted' } };
 // Every character a param can mean: one for an ObjectId, or those with that slug.
 async function resolveCharacterIds(value) {
   if (!value) return [];
-  if (/^[0-9a-f]{24}$/i.test(value)) return [ObjectId(value)];
+  if (/^[0-9a-f]{24}$/i.test(value)) return [new ObjectId(value)];
   const found = await Character.find({ Slug: new RegExp('^' + escapeRegex(value) + '$', 'i') })
     .select('_id').lean();
   return found.map((c) => c._id);
@@ -80,12 +81,12 @@ async function addMatches(req, res) {
       var Team1Players = req.body.Team1Players;
       var Team2Players = req.body.Team2Players
       var VideoUrl = req.body.VideoUrl;
-      var GameId = ObjectId(req.body.GameId);
+      var GameId = new ObjectId(req.body.GameId);
       var GameVersion = req.body.GameVersion
       var WinningPlayersId = req.body.WinningPlayersId ? req.body.WinningPlayersId : null;
       var LosingPlayersId = req.body.LosingPlayersId ? req.body.LosingPlayersId : null;
-      var TournamentId = ObjectId(req.body.TournamentId);
-      var TournamentMatchType = ObjectId(req.body.TournamentMatchType)
+      var TournamentId = new ObjectId(req.body.TournamentId);
+      var TournamentMatchType = new ObjectId(req.body.TournamentMatchType)
       var StartTime = req.body.StartTime;
       var EndTime = req.body.EndTime;
 
@@ -105,15 +106,15 @@ async function addMatches(req, res) {
         Team1Players: Team1Players.map(player => {
           return {
             Slot: player.Slot,
-            Id: ObjectId(player.Id),
-            CharacterIds: player.CharacterIds.map(character => { return ObjectId(character.id)})
+            Id: new ObjectId(player.Id),
+            CharacterIds: player.CharacterIds.map(character => { return new ObjectId(character.id)})
           }
         }),
         Team2Players: Team2Players.map(player => {
           return {
             Slot: player.Slot,
-            Id: ObjectId(player.Id),
-            CharacterIds: player.CharacterIds.map(character => {return ObjectId(character.id)})
+            Id: new ObjectId(player.Id),
+            CharacterIds: player.CharacterIds.map(character => {return new ObjectId(character.id)})
           }
         }),
         VideoUrl: VideoUrl,
@@ -127,7 +128,7 @@ async function addMatches(req, res) {
         TournamentMatchType:TournamentMatchType
       });
     
-      new_match.save(function (error,match) {
+      withCallback(new_match.save(), function (error,match) {
         if (error) {
           console.log(error)
         }
@@ -142,34 +143,34 @@ async function addMatches(req, res) {
       var matches = req.body.map(match =>{
         return {
           VideoUrl: match.VideoUrl,
-          GameId: ObjectId(match.GameId),
+          GameId: new ObjectId(match.GameId),
           GameVersion: GameVersion,
           WinnerIds: match.WinnerIds,
           LoserIds: match.LoserIds,
           Team1Players: [
             {
               Slot:1,
-              Id: ObjectId(match.Team1Players[0].Id),
-              CharacterIds: match.Team1Players[0].CharacterIds.map(id => { return ObjectId(id)})
+              Id: new ObjectId(match.Team1Players[0].Id),
+              CharacterIds: match.Team1Players[0].CharacterIds.map(id => { return new ObjectId(id)})
             }
           ],
           Team2Players: [
             {
               Slot:2,
-              Id: ObjectId(match.Team2Players[0].Id),
-              CharacterIds: match.Team2Players[0].CharacterIds.map(id => { return ObjectId(id)})
+              Id: new ObjectId(match.Team2Players[0].Id),
+              CharacterIds: match.Team2Players[0].CharacterIds.map(id => { return new ObjectId(id)})
             }
           ],
           StartTime: match.StartTime,
           EndTime: match.EndTime,
           SubmittedBy: match.SubmittedBy,
           UpdatedBy: match.UpdatedBy,
-          TournamentId: ObjectId(match.TournamentId),
+          TournamentId: new ObjectId(match.TournamentId),
           TournamentMatchType: match.TournamentMatchType
         }
       })
 
-      Match.insertMany(matches, function(error){
+      withCallback(Match.insertMany(matches), function(error){
         if (error) {
           console.log(error)
         }
@@ -184,12 +185,12 @@ async function addMatches(req, res) {
   
 // Fetch all matches
 function getMatches(req, res) {
-  Match.find({}, 'VideoUrl', function (error, matches) {
+  withCallback(Match.find({}, 'VideoUrl').sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100)), function (error, matches) {
     if (error) { console.error(error); }
     res.send({
       matches: matches
     })
-  }).sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100))
+  })
 }
 
 // Update a match
@@ -198,14 +199,14 @@ function patchMatch(req, res) {
   console.log('Match ID:', req.params.id);
   console.log('Request Body:', JSON.stringify(req.body, null, 2));
   
-  Match.findById(ObjectId(req.params.id), 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds', function (error, match) {
+  withCallback(Match.findById(new ObjectId(req.params.id), 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds'), function (error, match) {
     if (error) { console.error(error); return res.status(500).send({ error }); }
     if (!match) { return res.status(404).send({ error: 'Match not found' }); }
 
     var Team1Players = req.body.Team1Players;
     var Team2Players = req.body.Team2Players;
     var VideoUrl = req.body.VideoUrl;
-    var GameId = ObjectId(req.body.GameId);
+    var GameId = new ObjectId(req.body.GameId);
 
     console.log('Team1Players from request:', JSON.stringify(Team1Players, null, 2));
     console.log('Team2Players from request:', JSON.stringify(Team2Players, null, 2));
@@ -214,15 +215,15 @@ function patchMatch(req, res) {
     const newTeam1Players = Team1Players.map(player => {
       return {
         Slot: player.Slot,
-        Id: ObjectId(player.Id),
-        CharacterIds: player.CharacterIds.map(id => { return ObjectId(id) })
+        Id: new ObjectId(player.Id),
+        CharacterIds: player.CharacterIds.map(id => { return new ObjectId(id) })
       }
     });
     const newTeam2Players = Team2Players.map(player => {
       return {
         Slot: player.Slot,
-        Id: ObjectId(player.Id),
-        CharacterIds: player.CharacterIds.map(id => { return ObjectId(id) })
+        Id: new ObjectId(player.Id),
+        CharacterIds: player.CharacterIds.map(id => { return new ObjectId(id) })
       }
     });
 
@@ -242,7 +243,7 @@ function patchMatch(req, res) {
     console.log('Mapped Team1Players:', JSON.stringify(match.Team1Players, null, 2));
     console.log('Mapped Team2Players:', JSON.stringify(match.Team2Players, null, 2));
 
-    match.save(function (error) {
+    withCallback(match.save(), function (error) {
       if (error) {
         console.log('Save error:', error);
         return res.status(500).send({ error });
@@ -255,7 +256,7 @@ function patchMatch(req, res) {
 
 // Fetch single match
 function getMatch(req, res) {
-  var matchId =  ObjectId(req.params.id);
+  var matchId =  new ObjectId(req.params.id);
 
   var aggregate = [
     {
@@ -298,7 +299,7 @@ function getMatch(req, res) {
 
   aggregate.unshift({$match: { _id: matchId }});
 
-  Match.aggregate(aggregate, function (error, matches) {
+  withCallback(Match.aggregate(aggregate), function (error, matches) {
     if (error) { console.error(error); }
     res.send({
       matches: matches
@@ -309,9 +310,9 @@ function getMatch(req, res) {
 // Delete single match
 function deleteMatch(req, res) {
   var db = req.db;
-  Match.remove({
+  withCallback(Match.deleteOne({
     _id: req.params.id
-  }, function (err, character) {
+  }), function (err, character) {
     if (err)
       res.send(err)
     res.send({
@@ -319,6 +320,16 @@ function deleteMatch(req, res) {
     })
   })
 }
+
+// Read with lean(): some older matches have players stored without an _id, and a
+// full document would be given a new random one on every read. lean() also skips
+// defaults, so lists that were never stored are filled in here.
+const withCharacterIds = (players = []) => players.map((player) => ({ CharacterIds: [], ...player }));
+const withTeams = (match) => ({
+  ...match,
+  Team1Players: withCharacterIds(match.Team1Players),
+  Team2Players: withCharacterIds(match.Team2Players)
+});
 
 // Query Matches
 function queryMatches(req, res) {
@@ -332,10 +343,10 @@ function queryMatches(req, res) {
       for(var i = 0; i < names.length; i++){
         var query = {};
         if (names[i] === 'GameId') {
-          query[names[i]] =  {'$eq': ObjectId(values[i])};
+          query[names[i]] =  {'$eq': new ObjectId(values[i])};
         }
         if (names[i] === 'Id') {
-          query['_id'] =  {'$eq': ObjectId(values[i])};
+          query['_id'] =  {'$eq': new ObjectId(values[i])};
         }
         else {
           query[names[i]] =  {'$eq': values[i]}
@@ -357,27 +368,27 @@ function queryMatches(req, res) {
   }
   
   if(queries.length > 0) {
-      Match.find({ $or: queries }, 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds', function (error, matches) {
+      withCallback(Match.find({ $or: queries }, 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds').sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100)).lean(), function (error, matches) {
           if (error) { console.error(error); }
           res.send({
-            matches: matches
+            matches: matches && matches.map(withTeams)
           })
-        }).sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100))    
+        })    
   }
   else {
-    Match.find(queries[0], 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds', function (error, matches) {
+    withCallback(Match.find(queries[0], 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds').sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100)).lean(), function (error, matches) {
       if (error) { console.error(error); }
       res.send({
-        matches: matches
+        matches: matches && matches.map(withTeams)
       })
-      }).sort({ _id: -1 }).skip(parseSkip(req)).limit(parseLimit(req, 100, 100))    
+      })    
   }
   }
 
 // Update a matches
 function patchMatches(req, res) {
   var queries = req.body.map(match => {
-    return  ObjectId(match.id)
+    return  new ObjectId(match.id)
   });
 
   var now = Date.now();
@@ -385,7 +396,7 @@ function patchMatches(req, res) {
   const update = {$set: {"Updated": now}};
   // const update = {$set: {"_v": 1}};
   const settings = { upsert: true };
-  Match.updateMany({}, update, function (error, results) {
+  withCallback(Match.updateMany({}, update), function (error, results) {
     if (error) { console.error(error); }
     if (!error) {
       console.log('success with reject');
@@ -399,7 +410,7 @@ function patchMatches(req, res) {
 const queryByCharacter = handle(async function (req, res) {
   const conditions = [EXCLUDE_USER_SUBMITTED];
   for (const [name, value] of queryPairs(req)) {
-    if (name === 'CharacterId') conditions.push(eitherTeamHas('CharacterIds', [ObjectId(value)]));
+    if (name === 'CharacterId') conditions.push(eitherTeamHas('CharacterIds', [new ObjectId(value)]));
     if (name === 'CharacterSlug') {
       const ids = (await Character.find({ Slug: value }).select('_id').lean()).map((c) => c._id);
       conditions.push(eitherTeamHas('CharacterIds', ids));
@@ -447,7 +458,7 @@ const queryByPlayer = handle(async function (req, res) {
 
 // Query by Game
 const queryByGame = handle(async function (req, res) {
-  const conditions = [{ GameId: ObjectId(req.query.queryValue) }, EXCLUDE_USER_SUBMITTED];
+  const conditions = [{ GameId: new ObjectId(req.query.queryValue) }, EXCLUDE_USER_SUBMITTED];
   await sendPage(req, res, conditions, [lookup('games', 'GameId', 'Game')]);
 });
 
@@ -476,12 +487,12 @@ function queryMatchesFeed(req, res) {
   var query = { Origin: { $ne: 'user-submitted' } };
 
   if (req.query.gameId) {
-    try { query.GameId = ObjectId(req.query.gameId); } catch (e) {}
+    try { query.GameId = new ObjectId(req.query.gameId); } catch (e) {}
   }
 
   if (req.query.characterId) {
     try {
-      var charId = ObjectId(req.query.characterId);
+      var charId = new ObjectId(req.query.characterId);
       query.$or = [
         { 'Team1Players.CharacterIds': charId },
         { 'Team2Players.CharacterIds': charId },
@@ -489,7 +500,7 @@ function queryMatchesFeed(req, res) {
     } catch (e) {}
   } else if (req.query.playerId) {
     try {
-      var playerId = ObjectId(req.query.playerId);
+      var playerId = new ObjectId(req.query.playerId);
       query.$or = [
         { 'Team1Players.Id': playerId },
         { 'Team2Players.Id': playerId },
@@ -497,12 +508,12 @@ function queryMatchesFeed(req, res) {
     } catch (e) {}
   }
 
-  Match.find(query, '_id')
+  withCallback(Match.find(query, '_id')
     .sort({ _id: -1 })
     .skip(skip)
     .limit(limit)
     .lean()
-    .exec(function (error, matches) {
+    .exec(), function (error, matches) {
       if (error) {
         console.error(error);
         return res.status(500).send({ matches: [] });
@@ -532,7 +543,7 @@ function queryByTeam(req, res) {
 
   // Filter by game first (uses GameId index)
   try {
-    pipeline.push({ $match: { GameId: ObjectId(gameId) } });
+    pipeline.push({ $match: { GameId: new ObjectId(gameId) } });
   } catch (e) {
     return res.status(400).send({ error: 'Invalid gameId' });
   }
@@ -540,7 +551,7 @@ function queryByTeam(req, res) {
   // Team filter: both characters must appear in Team1 OR both in Team2
   if (char1 && char2) {
     let c1, c2;
-    try { c1 = ObjectId(char1); c2 = ObjectId(char2); }
+    try { c1 = new ObjectId(char1); c2 = new ObjectId(char2); }
     catch (e) { return res.status(400).send({ error: 'Invalid character ids' }); }
 
     pipeline.push({
@@ -554,7 +565,7 @@ function queryByTeam(req, res) {
   } else if (char1 || char2) {
     const singleCharId = char1 || char2;
     let c1;
-    try { c1 = ObjectId(singleCharId); } catch (e) {
+    try { c1 = new ObjectId(singleCharId); } catch (e) {
       return res.status(400).send({ error: 'Invalid character id' });
     }
     pipeline.push({
@@ -572,7 +583,7 @@ function queryByTeam(req, res) {
   // player entry, so it can't match across two different players.
   if (pointChar) {
     let pc;
-    try { pc = ObjectId(pointChar); } catch (e) {
+    try { pc = new ObjectId(pointChar); } catch (e) {
       return res.status(400).send({ error: 'Invalid point character id' });
     }
     pipeline.push({
@@ -589,7 +600,7 @@ function queryByTeam(req, res) {
   pipeline.push({ $skip: skip });
   pipeline.push({ $limit: Math.min(limit, 20) });
 
-  Match.aggregate(pipeline, function (error, matches) {
+  withCallback(Match.aggregate(pipeline), function (error, matches) {
     if (error) { console.error(error); return res.status(500).send({ error }); }
     res.send({ matches });
   });

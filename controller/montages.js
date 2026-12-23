@@ -1,6 +1,7 @@
 var Montage = require("../models/montages");
 var Character = require("../models/characters");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 function safeObjectId(value) {
   try { return new ObjectId(String(value)); } catch (e) { return null; }
@@ -18,13 +19,13 @@ async function resolveCharacterId(value) {
 
 // Add new Montage
 function addMontage(req, res) {
-  var Players = req.body.Players.map(player => {return ObjectId(player)});
+  var Players = req.body.Players.map(player => {return new ObjectId(player)});
   var VideoUrl = req.body.VideoUrl;
   var GameId = req.body.GameId;
-  var Characters = req.body.Characters.map(character => {return ObjectId(character.Id)});
+  var Characters = req.body.Characters.map(character => {return new ObjectId(character.Id)});
   var Created = Date.now();
   var Updated = Date.now();
-  var isDuplicate = Montage.find({ "VideoUrl" : VideoUrl}  , function (error, montages) {
+  var isDuplicate = withCallback(Montage.find({ "VideoUrl" : VideoUrl}).sort({ Name: 1 }).limit(1), function (error, montages) {
     if (error) { console.error(error); }
     if(montages.length > 0){
       res.send({
@@ -42,7 +43,7 @@ function addMontage(req, res) {
         Updated: Updated
       })
     
-      new_montage.save(function (error,montage) {
+      withCallback(new_montage.save(), function (error,montage) {
         if (error) {
           console.log(error)
         }
@@ -52,7 +53,7 @@ function addMontage(req, res) {
         })
       })
     }
-  }).sort({ Name: 1 }) .limit(1);
+  });
 
 
 
@@ -60,7 +61,7 @@ function addMontage(req, res) {
 
 // Fetch single match
 function getMontage(req, res) {
-  var montageId =  ObjectId(req.params.id);
+  var montageId =  new ObjectId(req.params.id);
 
   var aggregate = [
     {
@@ -89,7 +90,7 @@ function getMontage(req, res) {
 
   aggregate.unshift({$match: { _id: montageId }});
 
-  Montage.aggregate(aggregate, function (error, montages) {
+  withCallback(Montage.aggregate(aggregate), function (error, montages) {
     if (error) { console.error(error); }
     res.send({
       montages: montages
@@ -111,7 +112,7 @@ async function queryMontages(req, res) {
 
   if (playerId) {
     try {
-      aggregate.unshift({ $match: { Players: ObjectId(playerId) } });
+      aggregate.unshift({ $match: { Players: new ObjectId(playerId) } });
     } catch (e) {
       return res.status(400).json({ error: 'Invalid playerId' });
     }
@@ -129,7 +130,7 @@ async function queryMontages(req, res) {
   aggregate.push({ $skip: skip });
   aggregate.push({ $limit: 10 });
 
-  Montage.aggregate(aggregate, function (error, montages) {
+  withCallback(Montage.aggregate(aggregate), function (error, montages) {
     if (error) { console.error(error); return res.status(500).json({ error: error.message }); }
     res.json({ montages: montages });
   });

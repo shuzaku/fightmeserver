@@ -1,4 +1,5 @@
 var Update = require("../models/updates");
+var withCallback = require('../utils/with-callback');
 
 // Add new Update
 function addUpdate(req, res) {
@@ -21,7 +22,7 @@ function addUpdate(req, res) {
     Link: Link
   })
 
-  new_update.save(function (error, update) {
+  withCallback(new_update.save(), function (error, update) {
     if (error) {
       console.log(error)
     }
@@ -35,21 +36,21 @@ function addUpdate(req, res) {
 
 // Fetch all Update
 function getUpdates(req, res) {
-  Update.find({}, 'Type SubType Games Note Date Image Link', function (error, updates) {
+  withCallback(Update.find({}, 'Type SubType Games Note Date Image Link').sort({ Date: 1 }), function (error, updates) {
     if (error) { console.error(error); }
     res.send({
       updates: updates
     })
-  }).sort({ Date: 1 })
+  })
 }
 
 function queryRecentUpdates(req, res) {
-    Update.find({$and: [{Date: { $lt: new Date(new Date().setHours(0, 0, 0, 0)) }},{Type: "Game Update"}]}, 'Type SubType Games Note Date Image Link', function (error, updates) {
+    withCallback(Update.find({$and: [{Date: { $lt: new Date(new Date().setHours(0, 0, 0, 0)) }},{Type: "Game Update"}]}, 'Type SubType Games Note Date Image Link').sort({ Date: -1 }), function (error, updates) {
       if (error) { console.error(error); }
       res.send({
         updates: updates
       })
-    }).sort({ Date: -1 })  
+    })  
   
 };
 
@@ -57,7 +58,7 @@ function queryRecentUpdates(req, res) {
 // Fetch single Update
 function getUpdate(req, res) {
   var db = req.db;
-  Update.findById(req.params.id, 'Type SubType Games Note Date Image Link', function (error, update) {
+  withCallback(Update.findById(req.params.id, 'Type SubType Games Note Date Image Link'), function (error, update) {
     if (error) { console.error(error); }
     res.send(update)
   })
@@ -66,9 +67,9 @@ function getUpdate(req, res) {
 // Delete a tournament
 function deleteUpdate(req, res) {
   var db = req.db;
-  Update.remove({
+  withCallback(Update.deleteOne({
     _id: req.params.id
-  }, function (err, update) {
+  }), function (err, update) {
     if (err)
       res.send(err)
     res.send({

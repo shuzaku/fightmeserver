@@ -1,6 +1,7 @@
 var Analyses = require("../models/analyses");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var escapeRegex = require('../utils/escape-regex');
+var withCallback = require('../utils/with-callback');
 
 // Fetch all matches
 function getAnalysisByMatchId(req, res) {
@@ -12,10 +13,10 @@ function getAnalysisByMatchId(req, res) {
     for(var i = 0; i < names.length; i++){
       var query = {};
       if(names[i] === ('Id')){
-        var query = {'_id':   ObjectId(values[i])};
+        var query = {'_id':   new ObjectId(values[i])};
         queries.push(query);
       } else if (names[i] === 'MatchId') {
-        var query = {'MatchId':   ObjectId(values[i])};
+        var query = {'MatchId':   new ObjectId(values[i])};
         queries.push(query);
       } else if (names[i] === 'videoUrl') {
         // Match against the full stored URL (contains) or the bare youtube_id field
@@ -33,7 +34,7 @@ function getAnalysisByMatchId(req, res) {
     const projection = 'MatchType MatchId match_lookup_found analyzed_at videoUrl video_path detector detector_detail summary video_info player_stats frame_detections Detections';
 
     if(queries.length > 1) {
-      Analyses.find({ $or: queries }, projection, function (error, analyses) {
+      withCallback(Analyses.find({ $or: queries }, projection), function (error, analyses) {
         if (error) { console.error(error); }
         res.send({
           analyses: analyses
@@ -41,7 +42,7 @@ function getAnalysisByMatchId(req, res) {
       })
     }
     else {
-      Analyses.find(queries[0], projection, function (error, analyses) {
+      withCallback(Analyses.find(queries[0], projection), function (error, analyses) {
         if (error) { console.error(error); }
 
         res.send({

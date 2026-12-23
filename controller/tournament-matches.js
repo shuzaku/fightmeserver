@@ -1,10 +1,11 @@
 var TournamentMatches = require("../models/tournament-matches");
 const escapeRegex = require('../utils/escape-regex');
 const { parseSkip } = require('../utils/query-utils');
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var matchesController = require('../controller/matches');
 var Player = require('../models/players');
 var Character = require('../models/characters');
+var withCallback = require('../utils/with-callback');
 
 function toObjectId(val, fieldName) {
   if (val == null || (typeof val === 'string' && !val.trim())) {
@@ -84,7 +85,7 @@ function bulkInsertTournamentMatches(req, res) {
     return res.status(400).json({ error: e.message || String(e) });
   }
 
-  TournamentMatches.insertMany(docs, function (err, inserted) {
+  withCallback(TournamentMatches.insertMany(docs), function (err, inserted) {
     if (err) {
       console.error('bulkInsertTournamentMatches:', err);
       return res.status(500).json({ error: err.message || 'Insert failed' });
@@ -129,7 +130,7 @@ async function _queryTournamentMatchesByTournamentId(req, res) {
   // Filter by the specific tournament ONLY if the ID is provided in the URL parameters
   if (req.params.id) {
     try {
-      var tournamentId = ObjectId(req.params.id);
+      var tournamentId = new ObjectId(req.params.id);
       aggregate.unshift({ $match: { TournamentId: tournamentId } });
     } catch (e) {
       console.error("Invalid Tournament ID:", req.params.id);
@@ -351,7 +352,7 @@ function updateTournamentMatch(req, res) {
     updateOp.$unset = unsetFields;
   }
 
-  TournamentMatches.findByIdAndUpdate(oid, updateOp, { new: true }, function (err, doc) {
+  withCallback(TournamentMatches.findByIdAndUpdate(oid, updateOp, { returnDocument: 'after' }), function (err, doc) {
     if (err) {
       console.error('updateTournamentMatch', err);
       return res.status(500).json({ error: err.message || 'Update failed' });

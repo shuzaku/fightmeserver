@@ -1,5 +1,5 @@
 var SeasonPowerRanking = require("../models/season-power-rankings");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 
 function safeObjectId(value) {
     if (!value || value === 'null' || value === 'undefined' || value === '') {
@@ -7,7 +7,7 @@ function safeObjectId(value) {
     }
     try {
         if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
-            return ObjectId(value);
+            return new ObjectId(value);
         }
         return null;
     } catch (e) {

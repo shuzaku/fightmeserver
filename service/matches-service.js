@@ -1,6 +1,7 @@
 var Player = require("../models/players");
 var Match = require("../models/matches");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 function findMatchesByPlayerId(playerId){
     return new Promise(resolve => {
@@ -29,13 +30,13 @@ function findMatchesByPlayerId(playerId){
         } ];
 
         var playerQuery= [
-        {"Team1Players": { '$elemMatch': { 'Id':  ObjectId(playerId) } }},
-        {"Team2Players": { '$elemMatch': { 'Id':  ObjectId(playerId) } }}
+        {"Team1Players": { '$elemMatch': { 'Id':  new ObjectId(playerId) } }},
+        {"Team2Players": { '$elemMatch': { 'Id':  new ObjectId(playerId) } }}
         ];  
 
         queries.push({$or: playerQuery});
         aggregate.push({$match: {$and: queries}});
-        Match.aggregate(aggregate, function (error, matches) {
+        withCallback(Match.aggregate(aggregate), function (error, matches) {
             if (error) { 
                 console.error(error); 
             }
@@ -53,33 +54,33 @@ function addMatches(matchData, isBulk = false) {
                 Team1Players: matchData.Team1Players.map(player => {
                     return {
                         Slot: 1,
-                        Id: ObjectId(player.Id),
+                        Id: new ObjectId(player.Id),
                         CharacterIds: player.CharacterIds.map(character => {
-                            return ObjectId(character.id)
+                            return new ObjectId(character.id)
                         })
                     }
                 }),
                 Team2Players: matchData.Team2Players.map(player => {
                     return {
                         Slot: 2,
-                        Id: ObjectId(player.Id),
+                        Id: new ObjectId(player.Id),
                         CharacterIds: player.CharacterIds.map(character => {
-                            return ObjectId(character.id)
+                            return new ObjectId(character.id)
                         })
                     }
                 }),
                 VideoUrl: matchData.VideoUrl,
-                GameId: ObjectId(matchData.GameId),
+                GameId: new ObjectId(matchData.GameId),
                 GameVersion: matchData.GameVersion,
-                TournamentId: ObjectId(matchData.TournamentId),
+                TournamentId: new ObjectId(matchData.TournamentId),
                 WinningPlayersId: matchData.WinningPlayersId ? matchData.WinningPlayersId : null,
                 LosingPlayersId: matchData.LosingPlayersId ? matchData.LosingPlayersId : null,
                 StartTime: matchData.StartTime,
                 EndTime: matchData.EndTime,
-                TournamentMatchType: ObjectId(matchData.TournamentMatchType)
+                TournamentMatchType: new ObjectId(matchData.TournamentMatchType)
             });
 
-            new_match.save(function (error, match) {
+            withCallback(new_match.save(), function (error, match) {
                 if (error) {
                     reject(error);
                 } else {
@@ -94,25 +95,25 @@ function addMatches(matchData, isBulk = false) {
             var matches = matchData.map(match => {
                 return {
                     VideoUrl: match.VideoUrl,
-                    GameId: ObjectId(match.GameId),
+                    GameId: new ObjectId(match.GameId),
                     GameVersion: match.GameVersion,
                     WinnerIds: match.WinnerIds,
                     LoserIds: match.LoserIds,
                     Team1Players: [
                         {
                             Slot: 1,
-                            Id: ObjectId(match.Team1Players[0].Id),
+                            Id: new ObjectId(match.Team1Players[0].Id),
                             CharacterIds: match.Team1Players[0].CharacterIds.map(id => {
-                                return ObjectId(id)
+                                return new ObjectId(id)
                             })
                         }
                     ],
                     Team2Players: [
                         {
                             Slot: 2,
-                            Id: ObjectId(match.Team2Players[0].Id),
+                            Id: new ObjectId(match.Team2Players[0].Id),
                             CharacterIds: match.Team2Players[0].CharacterIds.map(id => {
-                                return ObjectId(id)
+                                return new ObjectId(id)
                             })
                         }
                     ],
@@ -120,12 +121,12 @@ function addMatches(matchData, isBulk = false) {
                     EndTime: match.EndTime,
                     SubmittedBy: match.SubmittedBy,
                     UpdatedBy: match.UpdatedBy,
-                    TournamentId: ObjectId(match.TournamentId),
+                    TournamentId: new ObjectId(match.TournamentId),
                     TournamentMatchType: match.TournamentMatchType
                 }
             });
 
-            Match.insertMany(matches, function(error) {
+            withCallback(Match.insertMany(matches), function(error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -143,20 +144,20 @@ function addMatches(matchData, isBulk = false) {
 // Fetch all matches
 function getMatches() {
     return new Promise((resolve, reject) => {
-        Match.find({}, 'VideoUrl', function (error, matches) {
+        withCallback(Match.find({}, 'VideoUrl').sort({_id: -1}), function (error, matches) {
             if (error) {
                 reject(error);
             } else {
                 resolve({ matches: matches });
             }
-        }).sort({_id: -1});
+        });
     });
 }
 
 // Update a matches
 function patchMatch(matchId, matchData) {
     return new Promise((resolve, reject) => {
-        Match.findById(ObjectId(matchId), 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds ', function (error, match) {
+        withCallback(Match.findById(new ObjectId(matchId), 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds '), function (error, match) {
             if (error) {
                 reject(error);
                 return;
@@ -165,26 +166,26 @@ function patchMatch(matchId, matchData) {
             var Team1Players = matchData.Team1Players;
             var Team2Players = matchData.Team2Players;
             var VideoUrl = matchData.VideoUrl;
-            var GameId = ObjectId(matchData.GameId);
-            var GameVersion = ObjectId(matchData.GameVersion);
+            var GameId = new ObjectId(matchData.GameId);
+            var GameVersion = new ObjectId(matchData.GameVersion);
             var WinnerIds = matchData.WinnerIds;
             var LoserIds = matchData.LoserIds;
 
             match.Team1Players = Team1Players.map(player => {
                 return {
                     Slot: 1,
-                    Id: ObjectId(player.Id),
+                    Id: new ObjectId(player.Id),
                     CharacterIds: player.CharacterIds.map(id => {
-                        return ObjectId(id)
+                        return new ObjectId(id)
                     })
                 }
             });
             match.Team2Players = Team2Players.map(player => {
                 return {
                     Slot: 2,
-                    Id: ObjectId(player.Id),
+                    Id: new ObjectId(player.Id),
                     CharacterIds: player.CharacterIds.map(id => {
-                        return ObjectId(id)
+                        return new ObjectId(id)
                     })
                 }
             });
@@ -192,7 +193,7 @@ function patchMatch(matchId, matchData) {
             match.GameId = GameId;
             match.GameVersion = GameVersion;
 
-            match.save(function (error) {
+            withCallback(match.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -206,7 +207,7 @@ function patchMatch(matchId, matchData) {
 // Fetch single match
 function getMatch(matchId) {
     return new Promise((resolve, reject) => {
-        var matchIdObj = ObjectId(matchId);
+        var matchIdObj = new ObjectId(matchId);
 
         var aggregate = [
             {
@@ -249,7 +250,7 @@ function getMatch(matchId) {
 
         aggregate.unshift({$match: {_id: matchIdObj}});
 
-        Match.aggregate(aggregate, function (error, matches) {
+        withCallback(Match.aggregate(aggregate), function (error, matches) {
             if (error) {
                 reject(error);
             } else {
@@ -262,9 +263,9 @@ function getMatch(matchId) {
 // Delete single match
 function deleteMatch(matchId) {
     return new Promise((resolve, reject) => {
-        Match.remove({
+        withCallback(Match.deleteOne({
             _id: matchId
-        }, function (err, character) {
+        }), function (err, character) {
             if (err) {
                 reject(err);
             } else {
@@ -286,10 +287,10 @@ function queryMatches(queryParams) {
             for (var i = 0; i < names.length; i++) {
                 var query = {};
                 if (names[i] === 'GameId') {
-                    query[names[i]] = {'$eq': ObjectId(values[i])};
+                    query[names[i]] = {'$eq': new ObjectId(values[i])};
                 }
                 if (names[i] === 'Id') {
-                    query['_id'] = {'$eq': ObjectId(values[i])};
+                    query['_id'] = {'$eq': new ObjectId(values[i])};
                 } else {
                     query[names[i]] = {'$eq': values[i]}
                 }
@@ -308,21 +309,21 @@ function queryMatches(queryParams) {
         }
 
         if (queries.length > 0) {
-            Match.find({$or: queries}, 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds', function (error, matches) {
+            withCallback(Match.find({$or: queries}, 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds').sort({_id: -1}), function (error, matches) {
                 if (error) {
                     reject(error);
                 } else {
                     resolve({ matches: matches });
                 }
-            }).sort({_id: -1});
+            });
         } else {
-            Match.find(queries[0], 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds', function (error, matches) {
+            withCallback(Match.find(queries[0], 'Team1Players Team2Players VideoUrl GameId GameVersion WinnerIds LoserIds').sort({_id: -1}), function (error, matches) {
                 if (error) {
                     reject(error);
                 } else {
                     resolve({ matches: matches });
                 }
-            }).sort({_id: -1});
+            });
         }
     });
 }
@@ -331,14 +332,14 @@ function queryMatches(queryParams) {
 function patchMatches(matchData) {
     return new Promise((resolve, reject) => {
         var queries = matchData.map(match => {
-            return ObjectId(match.id)
+            return new ObjectId(match.id)
         });
 
         var now = Date.now();
 
         const update = {$set: {"Updated": now}};
         const settings = {upsert: true};
-        Match.updateMany({}, update, function (error, results) {
+        withCallback(Match.updateMany({}, update), function (error, results) {
             if (error) {
                 reject(error);
             } else {

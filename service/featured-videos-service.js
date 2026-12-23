@@ -1,5 +1,6 @@
 var FeaturedVideos = require("../models/featured-videos");
 var mongoose = require('mongoose');
+var withCallback = require('../utils/with-callback');
 var ObjectId = mongoose.Types.ObjectId;
 
 // Add new featured video
@@ -34,7 +35,7 @@ function addFeaturedVideo(featuredVideoData) {
             Type: featuredVideoData.Type || 'General'
         });
 
-        new_featured_video.save(function (error, featuredVideo) {
+        withCallback(new_featured_video.save(), function (error, featuredVideo) {
             if (error) {
                 reject(error);
             } else {

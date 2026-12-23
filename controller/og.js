@@ -3,7 +3,7 @@ const Match = require('../models/matches');
 const Player = require('../models/players');
 const Character = require('../models/characters');
 const Tournament = require('../models/tournaments');
-const { ObjectId } = require('mongodb');
+const { ObjectId } = require('mongoose').Types;
 const loadFonts = require('../utils/og-fonts');
 
 // ── Lazy cache ──────────────────────────────────────────────────────────────

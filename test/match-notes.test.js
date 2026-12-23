@@ -48,18 +48,22 @@ test('everything the editor produces is kept', () => {
         '<a href="https://x.test/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer nofollow">x</a>');
 });
 
-test('notes are cleaned when added and edited', () => {
+test('notes are cleaned when added and edited', async () => {
+    const settled = () => new Promise(setImmediate);
     let saved = null;
-    MatchNote.prototype.save = function (done) { saved = this; done(null, this); };
+    MatchNote.prototype.save = async function () { saved = this; return this; };
     const Content = '<p>ok</p><img src=x onerror=alert(1)>';
     notes.addMatchNote({ body: { MatchId: ID, AuthorId: ID, Content } }, reply());
     assert.equal(saved.Content, '<p>ok</p>');
 
     const existing = new MatchNote({ MatchId: ID, AuthorId: ID, Content: 'old' });
-    MatchNote.findById = (_id, done) => done(null, existing);
+    MatchNote.findById = async () => existing;
     notes.updateMatchNote({ params: { id: ID }, body: { Content } }, reply());
+    await settled();
     assert.equal(existing.Content, '<p>ok</p>');
     notes.updateMatchNote({ params: { id: ID }, body: { IsPinned: true } }, reply());
+    await settled();
+    assert.equal(existing.IsPinned, true);
     assert.equal(existing.Content, '<p>ok</p>');
 
     saved = null;
@@ -69,6 +73,7 @@ test('notes are cleaned when added and edited', () => {
     ]) {
         const res = reply();
         fn(req, res);
+        await settled();
         assert.equal(res.code, 400);
     }
     assert.equal(saved, null);

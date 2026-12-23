@@ -1,6 +1,7 @@
 var Character = require("../models/characters");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var { parseLimit, parseSkip, parseSort, parseSortWithDirection } = require("../utils/query-utils");
+var withCallback = require('../utils/with-callback');
 
 // Add new character(s)
 function addCharacter(characterData, isBulk = false) {
@@ -22,7 +23,7 @@ function addCharacter(characterData, isBulk = false) {
             if (characterData.Wiki        !== undefined) new_character.Wiki        = characterData.Wiki;
             if (characterData.releaseDate !== undefined) new_character.releaseDate = characterData.releaseDate;
 
-            new_character.save(function (error) {
+            withCallback(new_character.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -33,7 +34,7 @@ function addCharacter(characterData, isBulk = false) {
                 }
             });
         } else {
-            Character.insertMany(characterData, function(error) {
+            withCallback(Character.insertMany(characterData), function(error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -63,10 +64,10 @@ function queryCharacter(queryParams) {
             for (var i = 0; i < names.length; i++) {
                 var query = {};
                 if (names[i] === ('Id')) {
-                    var query = {'_id': ObjectId(values[i])};
+                    var query = {'_id': new ObjectId(values[i])};
                     queries.push(query);
                 } else if (names[i] === 'GameId') {
-                    var query = {'GameId': ObjectId(values[i])};
+                    var query = {'GameId': new ObjectId(values[i])};
                     queries.push(query);
                 } else {
                     query[names[i]] = values[i];
@@ -80,7 +81,7 @@ function queryCharacter(queryParams) {
             if (limit !== undefined) {
                 query = query.limit(limit);
             }
-            query.exec(function (error, characters) {
+            withCallback(query.exec(), function (error, characters) {
                 if (error) {
                     reject(error);
                 } else {
@@ -92,7 +93,7 @@ function queryCharacter(queryParams) {
             if (limit !== undefined) {
                 query = query.limit(limit);
             }
-            query.exec(function (error, characters) {
+            withCallback(query.exec(), function (error, characters) {
                 if (error) {
                     reject(error);
                 } else {
@@ -116,7 +117,7 @@ function getCharacters(queryParams = {}) {
         if (limit !== undefined) {
             query = query.limit(limit);
         }
-        query.exec(function (error, characters) {
+        withCallback(query.exec(), function (error, characters) {
             if (error) {
                 reject(error);
             } else {
@@ -137,9 +138,9 @@ function getCharacter(characterId) {
                 'as': 'Players'
             }
         }];
-        aggregate.push({$match: {"_id": ObjectId(characterId)}});
+        aggregate.push({$match: {"_id": new ObjectId(characterId)}});
 
-        Character.aggregate(aggregate, function (error, characters) {
+        withCallback(Character.aggregate(aggregate), function (error, characters) {
             if (error) {
                 reject(error);
             } else {
@@ -214,7 +215,7 @@ function getCharacterBySlug(slug) {
 
         var matchStage = { $match: { $or: orConditions } };
 
-        Character.aggregate([lookupStage, matchStage], function (error, characters) {
+        withCallback(Character.aggregate([lookupStage, matchStage]), function (error, characters) {
             if (error) {
                 reject(error);
             } else {
@@ -227,7 +228,7 @@ function getCharacterBySlug(slug) {
 // Update a character
 function updateCharacter(characterId, characterData) {
     return new Promise((resolve, reject) => {
-        Character.findById(characterId, function (error, character) {
+        withCallback(Character.findById(characterId), function (error, character) {
             if (error) { reject(error); return; }
             if (!character) { reject(new Error('Character not found')); return; }
 
@@ -244,7 +245,7 @@ function updateCharacter(characterId, characterData) {
             if (characterData.Wiki        !== undefined) character.Wiki        = characterData.Wiki;
             if (characterData.releaseDate !== undefined) character.releaseDate = characterData.releaseDate;
 
-            character.save(function (error) {
+            withCallback(character.save(), function (error) {
                 if (error) { reject(error); }
                 else { resolve({ success: true }); }
             });
@@ -255,9 +256,9 @@ function updateCharacter(characterId, characterData) {
 // Delete a character
 function deleteCharacter(characterId) {
     return new Promise((resolve, reject) => {
-        Character.remove({
+        withCallback(Character.deleteOne({
             _id: characterId
-        }, function (err, character) {
+        }), function (err, character) {
             if (err) {
                 reject(err);
             } else {
@@ -271,13 +272,13 @@ function deleteCharacter(characterId) {
 function getMatchupInfo(character1Id, character2Id) {
     return new Promise((resolve, reject) => {
         var queries = [];
-        var character1 = ObjectId(character1Id);
-        var character2 = ObjectId(character2Id);
+        var character1 = new ObjectId(character1Id);
+        var character2 = new ObjectId(character2Id);
 
         queries.push({'_id': character1});
         queries.push({'_id': character2});
 
-        Character.find({ $or: queries }, 'Name ImageUrl AvatarUrl GameId FeaturedPlayers', function (error, characters) {
+        withCallback(Character.find({ $or: queries }, 'Name ImageUrl AvatarUrl GameId FeaturedPlayers'), function (error, characters) {
             if (error) {
                 reject(error);
             } else {

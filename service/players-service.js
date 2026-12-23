@@ -1,7 +1,7 @@
 var Player = require("../models/players");
 var Game = require("../models/games");
 var Character = require("../models/characters");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 var MatchService = require("./matches-service");
 var Match = require("../models/matches");
 var TournamentMatch = require("../models/tournament-matches");
@@ -9,6 +9,7 @@ var TournamentEntrant = require("../models/tournament-entrants");
 var TournamentStanding = require("../models/tournament-standings");
 var PlayerRating = require("../models/player-ratings");
 var { parseLimit, parseSkip, parseSort, parseSortWithDirection } = require("../utils/query-utils");
+var withCallback = require('../utils/with-callback');
 
 // Add new player
 function addPlayer(playerData, isBulk = false) {
@@ -26,7 +27,7 @@ function addPlayer(playerData, isBulk = false) {
                 Slug: slug
             });
 
-            new_player.save(function (error, player) {
+            withCallback(new_player.save(), function (error, player) {
                 if (error) {
                     reject(error);
                 } else {
@@ -38,7 +39,7 @@ function addPlayer(playerData, isBulk = false) {
                 }
             });
         } else {
-            Player.insertMany(playerData, function(error) {
+            withCallback(Player.insertMany(playerData), function(error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -65,7 +66,7 @@ function getPlayers(queryParams = {}) {
         if (limit !== undefined) {
             query = query.limit(limit);
         }
-        query.exec(function (error, players) {
+        withCallback(query.exec(), function (error, players) {
             if (error) {
                 reject(error);
             } else {
@@ -225,7 +226,7 @@ async function getPlayer(playerId) {
 // Update a player
 function updatePlayer(playerId, playerData) {
     return new Promise((resolve, reject) => {
-        Player.findById(playerId, 'Name PlayerImg', function (error, player) {
+        withCallback(Player.findById(playerId, 'Name PlayerImg'), function (error, player) {
             if (error) {
                 reject(error);
                 return;
@@ -234,7 +235,7 @@ function updatePlayer(playerId, playerData) {
             player.Name = playerData.Name;
             player.PlayerImg = playerData.PlayerImg;
 
-            player.save(function (error) {
+            withCallback(player.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -248,9 +249,9 @@ function updatePlayer(playerId, playerData) {
 // Delete a player
 function deletePlayer(playerId) {
     return new Promise((resolve, reject) => {
-        Player.remove({
+        withCallback(Player.deleteOne({
             _id: playerId
-        }, function (err, player) {
+        }), function (err, player) {
             if (err) {
                 reject(err);
             } else {
@@ -273,7 +274,7 @@ function queryPlayer(queryParams) {
         for (var i = 0; i < names.length; i++) {
             var query = {};
             if (names[i] === ('Id')) {
-                var query = {'_id': ObjectId(values[i])};
+                var query = {'_id': new ObjectId(values[i])};
                 queries.push(query);
             } else {
                 query[names[i]] = values[i];
@@ -286,7 +287,7 @@ function queryPlayer(queryParams) {
             if (limit !== undefined) {
                 query = query.limit(limit);
             }
-            query.exec(function (error, players) {
+            withCallback(query.exec(), function (error, players) {
                 if (error) {
                     reject(error);
                 } else {
@@ -298,7 +299,7 @@ function queryPlayer(queryParams) {
             if (limit !== undefined) {
                 query = query.limit(limit);
             }
-            query.exec(function (error, players) {
+            withCallback(query.exec(), function (error, players) {
                 if (error) {
                     reject(error);
                 } else {
@@ -324,7 +325,7 @@ function getPlayerBySlug(slug) {
             { Name: { $regex: new RegExp('^' + namePattern + '$', 'i') } },
         ];
 
-        Player.aggregate([{ $match: { $or: orConditions } }], async function (error, players) {
+        withCallback(Player.aggregate([{ $match: { $or: orConditions } }]), async function (error, players) {
             if (error) {
                 reject(error);
             } else {
@@ -379,8 +380,8 @@ var PLAYER_ARRAY_REFS = [
  * never actually detected.
  */
 async function mergePlayers(player1Id, player2Id) {
-    var fromId = ObjectId(player1Id);
-    var toId = ObjectId(player2Id);
+    var fromId = new ObjectId(player1Id);
+    var toId = new ObjectId(player2Id);
 
     if (String(fromId) === String(toId)) {
         throw new Error('Cannot merge a player into itself');
@@ -416,7 +417,7 @@ async function mergePlayers(player1Id, player2Id) {
             makeFilter(scalar.field, fromId),
             { $set: makeFilter(scalar.field, toId) }
         );
-        moved[scalar.model.modelName + '.' + scalar.field] = modifiedCountOf(scalarResult);
+        moved[scalar.model.modelName + '.' + scalar.field] = scalarResult.modifiedCount;
     }
 
     for (var j = 0; j < PLAYER_ARRAY_REFS.length; j++) {
@@ -428,7 +429,7 @@ async function mergePlayers(player1Id, player2Id) {
                 { $set: makeFilter(field + '.$[elem].Id', toId) },
                 { arrayFilters: [{ 'elem.Id': fromId }] }
             );
-            moved[arrayRef.model.modelName + '.' + field] = modifiedCountOf(arrayResult);
+            moved[arrayRef.model.modelName + '.' + field] = arrayResult.modifiedCount;
         }
     }
 
@@ -450,16 +451,6 @@ function makeFilter(key, value) {
     var obj = {};
     obj[key] = value;
     return obj;
-}
-
-// Mongoose 5 (this project is on 5.13) returns the legacy write result, where
-// the updated count is `nModified`. `modifiedCount` only exists on Mongoose 6+,
-// so reading it here silently yields undefined and every count reports 0.
-function modifiedCountOf(result) {
-    if (!result) return 0;
-    if (typeof result.nModified === 'number') return result.nModified;
-    if (typeof result.modifiedCount === 'number') return result.modifiedCount;
-    return 0;
 }
 
 module.exports = {

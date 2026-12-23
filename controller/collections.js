@@ -1,5 +1,6 @@
 var Collection = require("../models/collections");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 // Query Collections
 function queryCollection(req, res) {
@@ -12,10 +13,10 @@ if (names.length > 0){
     for(var i = 0; i < names.length; i++){
       var query = {};
       if (names[i] === 'OwnerId') {
-        query[names[i]] =  {'$eq': ObjectId(values[i])};
+        query[names[i]] =  {'$eq': new ObjectId(values[i])};
       }
       if (names[i] === 'Id') {
-        query['_id'] =  {'$eq': ObjectId(values[i])};
+        query['_id'] =  {'$eq': new ObjectId(values[i])};
       }
       else {
         query[names[i]] =  {'$eq': values[i]}
@@ -37,20 +38,20 @@ if(queries.length > 0) {
 }
 
 if(queries.length > 0) {
-    Collection.find({ $or: queries }, 'Name Videos OwnerId', function (error, collections) {
+    withCallback(Collection.find({ $or: queries }, 'Name Videos OwnerId').sort({ _id: -1 }), function (error, collections) {
         if (error) { console.error(error); }
         res.send({
             collections: collections
         })
-      }).sort({ _id: -1 })    
+      })    
 }
 else {
-    Collection.find(queries[0], 'Name Videos OwnerId', function (error, collections) {
+    withCallback(Collection.find(queries[0], 'Name Videos OwnerId').sort({ _id: -1 }), function (error, collections) {
     if (error) { console.error(error); }
     res.send({
         collections: collections
     })
-    }).sort({ _id: -1 })    
+    })    
 }
 }
 
@@ -64,7 +65,7 @@ function addCollection(req, res) {
         OwnerId: OwnerId
     })
 
-    new_collection.save(function (error,collections) {
+    withCallback(new_collection.save(), function (error,collections) {
         if (error) {
             console.log(error)
         }
@@ -78,18 +79,18 @@ function addCollection(req, res) {
 
   // Update a collection
 function patchCollection(req, res) {
-    Collection.findById(ObjectId(req.params.id), 'Name Videos Owner', function (error, collection) {
+    withCallback(Collection.findById(new ObjectId(req.params.id), 'Name Videos Owner'), function (error, collection) {
       if (error) { console.error(error); }
         collection.Name = req.body.Name;
         collection.Videos = req.body.Videos.map(video => {
             return {
-                Id: ObjectId(video.id),
+                Id: new ObjectId(video.id),
                 ContentType: video.contentType
             }
         });
         collection.Owner = req.body.VideOwneroUrl;    
         
-        collection.save(function (error) {
+        withCallback(collection.save(), function (error) {
             if (error) {
                 console.log(error)
             }
@@ -110,12 +111,12 @@ function getCollection(req, res) {
     aggregate.push(
         {$match: 
             {$or: 
-                [{'_id': {'$eq': ObjectId(req.params.id)}}]
+                [{'_id': {'$eq': new ObjectId(req.params.id)}}]
             }
         }
     );
 
-    Collection.aggregate(aggregate, function (error, collection) {
+    withCallback(Collection.aggregate(aggregate), function (error, collection) {
         if (error) { console.error(error); }
         res.send({
             collection: collection

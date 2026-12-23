@@ -6,9 +6,9 @@ const dbUsername = process.env.DB_USERNAME;
 const dbPassword = process.env.DB_PASSWORD;
 const connectionString = `mongodb+srv://${dbUsername}:${dbPassword}@cluster0.vdh52.mongodb.net/Fighters-Edge?retryWrites=true&w=majority`;
 
-const ObjectId = require('mongodb').ObjectId;
+const ObjectId = require('mongoose').Types.ObjectId;
 
-mongoose.connect(connectionString, { useNewUrlParser: true, useUnifiedTopology: true });
+mongoose.connect(connectionString);
 
 async function testFixedQuery() {
     try {
@@ -52,7 +52,7 @@ async function testFixedQuery() {
         ];
 
         aggregate.push({
-            '$match': { 'Combo.CharacterId': ObjectId(characterId) }
+            '$match': { 'Combo.CharacterId': new ObjectId(characterId) }
         });
 
         aggregate.push({ '$sort': { 'createdAt': -1 } });

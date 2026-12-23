@@ -1,4 +1,5 @@
 var tournamentService = require("../service/tournaments-service");
+var withCallback = require('../utils/with-callback');
 
 // Add new tournament
 function addTournament(req, res) {
@@ -52,12 +53,12 @@ function getCompletedTournaments(req, res) {
 
 // Fetch all tournament
 function getTournamentSeries(req, res) {
-  TournamentSeries.find({}, 'Name Games Image EventDate TournamentSeries Location BracketUrl IsFinished', function (error, series) {
+  withCallback(TournamentSeries.find({}, 'Name Games Image EventDate TournamentSeries Location BracketUrl IsFinished').sort({ _id: -1 }), function (error, series) {
     if (error) { console.error(error); }
     res.send({
       series: series
     })
-  }).sort({ _id: -1 })
+  })
 }
 
 // Fetch single tournament

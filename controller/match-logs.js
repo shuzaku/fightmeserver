@@ -1,6 +1,7 @@
 var MatchLog = require("../models/match-logs");
 var Match = require("../models/matches");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 const SELECT_FIELDS = 'Game Date UserCharacter OpponentCharacter Wins Losses Result VideoUrl Notes AuthorId GameId MatchId UserCharacterIds OpponentCharacterIds createdAt updatedAt';
 
@@ -10,7 +11,7 @@ function safeObjectId(value) {
   }
   try {
     if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
-      return ObjectId(value);
+      return new ObjectId(value);
     }
     return null;
   } catch (e) {
@@ -63,7 +64,7 @@ function addMatchLog(req, res) {
   }
 
   var newLog = new MatchLog(payload);
-  newLog.save(function (error, log) {
+  withCallback(newLog.save(), function (error, log) {
     if (error) {
       console.error(error);
       return res.status(500).send({ success: false, message: 'Error saving match log', error: error.message });
@@ -108,29 +109,29 @@ function queryMatchLogs(req, res) {
 
   var filter = queries.length > 0 ? { $and: queries } : {};
 
-  MatchLog.find(filter, SELECT_FIELDS, function (error, logs) {
+  withCallback(MatchLog.find(filter, SELECT_FIELDS).sort({ Date: -1, _id: -1 }), function (error, logs) {
     if (error) {
       console.error(error);
       return res.status(500).send({ success: false, message: 'Error querying match logs', error: error.message });
     }
     res.send({ matchLogs: logs });
-  }).sort({ Date: -1, _id: -1 });
+  });
 }
 
 // Fetch all match logs (admin-style; consider scoping by author in the UI)
 function getMatchLogs(req, res) {
-  MatchLog.find({}, SELECT_FIELDS, function (error, logs) {
+  withCallback(MatchLog.find({}, SELECT_FIELDS).sort({ Date: -1, _id: -1 }), function (error, logs) {
     if (error) {
       console.error(error);
       return res.status(500).send({ success: false, message: 'Error fetching match logs', error: error.message });
     }
     res.send({ matchLogs: logs });
-  }).sort({ Date: -1, _id: -1 });
+  });
 }
 
 // Fetch a single match log
 function getMatchLog(req, res) {
-  MatchLog.findById(req.params.id, SELECT_FIELDS, function (error, log) {
+  withCallback(MatchLog.findById(req.params.id, SELECT_FIELDS), function (error, log) {
     if (error) {
       console.error(error);
       return res.status(500).send({ success: false, message: 'Error fetching match log', error: error.message });
@@ -141,7 +142,7 @@ function getMatchLog(req, res) {
 
 // Update a match log
 function updateMatchLog(req, res) {
-  MatchLog.findById(req.params.id, function (error, log) {
+  withCallback(MatchLog.findById(req.params.id), function (error, log) {
     if (error || !log) {
       console.error(error);
       return res.status(404).send({ success: false, message: 'Match log not found' });
@@ -165,7 +166,7 @@ function updateMatchLog(req, res) {
     log.UserCharacterIds = payload.UserCharacterIds;
     log.OpponentCharacterIds = payload.OpponentCharacterIds;
 
-    log.save(function (saveError, saved) {
+    withCallback(log.save(), function (saveError, saved) {
       if (saveError) {
         console.error(saveError);
         return res.status(500).send({ success: false, message: 'Error updating match log', error: saveError.message });
@@ -177,7 +178,7 @@ function updateMatchLog(req, res) {
 
 // Delete a match log
 function deleteMatchLog(req, res) {
-  MatchLog.remove({ _id: req.params.id }, function (err) {
+  withCallback(MatchLog.deleteOne({ _id: req.params.id }), function (err) {
     if (err) {
       console.error(err);
       return res.status(500).send({ success: false, message: 'Error deleting match log', error: err.message });
@@ -235,7 +236,7 @@ function createMatchFromLog(req, res) {
     Origin: 'user-submitted',
   });
 
-  newMatch.save(function (error, match) {
+  withCallback(newMatch.save(), function (error, match) {
     if (error) {
       console.error(error);
       return res.status(500).send({ success: false, message: 'Error saving match', error: error.message });

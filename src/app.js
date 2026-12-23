@@ -255,9 +255,8 @@ if (!dbUsername || !dbPassword) {
   function connectMongo() {
     return mongoose.connect(connectionString, {
       serverSelectionTimeoutMS: 5000,
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-      useCreateIndex: true,
+      // Collections are created by the first write, not by starting the server.
+      autoCreate: false,
       writeConcern: { w: 'majority' }
     });
   }
@@ -279,8 +278,8 @@ if (!dbUsername || !dbPassword) {
 
   // When Atlas replaces a cluster's nodes - a version upgrade, a tier change,
   // routine maintenance - the driver can be left holding a topology that
-  // points at servers which no longer exist. Mongoose 5 does not reliably
-  // rebuild it, so every query fails with "Server selection timed out" while
+  // points at servers which no longer exist. It may not recover from that on
+  // its own, so every query fails with "Server selection timed out" while
   // the process still looks healthy from the outside. Dial again when that
   // happens.
   //

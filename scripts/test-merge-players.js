@@ -21,7 +21,7 @@ function check(cond, msg) {
 (async () => {
     await mongoose.connect(
         `mongodb+srv://${process.env.DB_USERNAME}:${process.env.DB_PASSWORD}@cluster0.vdh52.mongodb.net/Fighters-Edge?retryWrites=true`,
-        { serverSelectionTimeoutMS: 8000, useNewUrlParser: true, useUnifiedTopology: true, useCreateIndex: true }
+        { serverSelectionTimeoutMS: 8000 }
     );
 
     const Player = require(path.join(API, 'models/players'));

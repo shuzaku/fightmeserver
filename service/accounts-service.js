@@ -1,7 +1,8 @@
 var Account = require("../models/accounts");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
 const nodemailer = require("nodemailer");
 let dotenv = require('dotenv');
+let withCallback = require('../utils/with-callback');
 dotenv.config();
 
 // Add new Account. Identity comes from the verified login and every new account
@@ -25,7 +26,7 @@ async function addAccount(accountData, firebaseUser) {
             Collections: []
         });
 
-        new_account.save(function (error) {
+        withCallback(new_account.save(), function (error) {
             if (error) {
                 reject(error);
             } else {
@@ -62,7 +63,7 @@ async function sendAdminNotification(account) {
 // Fetch single account
 function getAccount(uid) {
     return new Promise((resolve, reject) => {
-        Account.aggregate([
+        withCallback(Account.aggregate([
             {$match: {Uid: uid}},
             {$project: {DeviceTokens: 0}},
             {$lookup: {
@@ -89,7 +90,7 @@ function getAccount(uid) {
                 foreignField: '_id',
                 as: 'Collections'
             }}
-        ], function (error, account) {
+        ]), function (error, account) {
             if (error) {
                 reject(error);
             } else {
@@ -101,7 +102,7 @@ function getAccount(uid) {
 
 function patchAccount(accountId, accountData) {
     return new Promise((resolve, reject) => {
-        Account.findById(accountId, 'FavoriteVideos, FollowedPlayers, FollowedCharacters, FollowedGames, Collections', function (error, account) {
+        withCallback(Account.findById(accountId, 'FavoriteVideos, FollowedPlayers, FollowedCharacters, FollowedGames, Collections'), function (error, account) {
             if (error) {
                 reject(error);
                 return;
@@ -110,25 +111,25 @@ function patchAccount(accountId, accountData) {
             account.FavoriteVideos = accountData.FavoriteVideos;
             account.FollowedPlayers = accountData.FollowedPlayers.map(player => {
                 return {
-                    'PlayerId': ObjectId(player.PlayerId),
+                    'PlayerId': new ObjectId(player.PlayerId),
                     'AddedDate': player.AddedDate
                 }
             });
             account.FollowedCharacters = accountData.FollowedCharacters.map(character => {
                 return {
-                    'CharacterId': ObjectId(character.CharacterId),
+                    'CharacterId': new ObjectId(character.CharacterId),
                     'AddedDate': character.AddedDate
                 }
             });
             account.FollowedGames = accountData.FollowedGames.map(game => {
                 return {
-                    'GameId': ObjectId(game.GameId),
+                    'GameId': new ObjectId(game.GameId),
                     'AddedDate': game.AddedDate
                 }
             });
 
-            account.Collections = accountData.Collections.map(collection => ObjectId(collection));
-            account.save(function (error) {
+            account.Collections = accountData.Collections.map(collection => new ObjectId(collection));
+            withCallback(account.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {

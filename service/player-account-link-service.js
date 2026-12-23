@@ -1,6 +1,7 @@
 var Account = require('../models/accounts');
 var Player = require('../models/players');
 var mongoose = require('mongoose');
+var withCallback = require('../utils/with-callback');
 var ObjectId = mongoose.Types.ObjectId;
 
 function isObjectIdString(id) {
@@ -37,7 +38,7 @@ function mergedPlayerIdsForAccount(doc) {
 function linkPlayerToAccountWithDocs(player, account, done) {
   var pOid = player._id;
   if (player.AccountId && !player.AccountId.equals(account._id)) {
-    return Account.findById(player.AccountId, function (eOld, oldAcc) {
+    return withCallback(Account.findById(player.AccountId), function (eOld, oldAcc) {
       if (eOld) {
         return done(eOld);
       }
@@ -46,7 +47,7 @@ function linkPlayerToAccountWithDocs(player, account, done) {
           oldAcc.LinkedPlayerIds.pull(pOid);
         }
         oldAcc.set('LinkedPlayerId', null);
-        return oldAcc.save(function (eS) {
+        return withCallback(oldAcc.save(), function (eS) {
           if (eS) {
             return done(eS);
           }
@@ -74,11 +75,11 @@ function applyAddPlayerToAccount(player, account, done) {
   }
   account.set('LinkedPlayerId', null);
   player.set('AccountId', aOid);
-  return account.save(function (e1) {
+  return withCallback(account.save(), function (e1) {
     if (e1) {
       return done(e1);
     }
-    return player.save(function (e2) {
+    return withCallback(player.save(), function (e2) {
       done(e2);
     });
   });
@@ -94,7 +95,7 @@ function setLinkByPlayerId(playerId, accountId, done) {
     return done(new Error('Invalid player id'));
   }
   if (accountId === null || accountId === '' || (typeof accountId === 'string' && accountId.toLowerCase() === 'null')) {
-    return Player.findById(new ObjectId(String(playerId)), function (e2, player) {
+    return withCallback(Player.findById(new ObjectId(String(playerId))), function (e2, player) {
       if (e2) {
         return done(e2);
       }
@@ -109,14 +110,14 @@ function setLinkByPlayerId(playerId, accountId, done) {
   }
   const pOid = new ObjectId(String(playerId));
   const aOid = new ObjectId(String(accountId));
-  return Player.findById(pOid, function (err, player) {
+  return withCallback(Player.findById(pOid), function (err, player) {
     if (err) {
       return done(err);
     }
     if (!player) {
       return done(new Error('Player not found'));
     }
-    return Account.findById(aOid, function (e2, account) {
+    return withCallback(Account.findById(aOid), function (e2, account) {
       if (e2) {
         return done(e2);
       }
@@ -139,7 +140,7 @@ function clearPlayerLink(player, done) {
     return done();
   }
   var aid = player.AccountId;
-  Account.findById(aid, function (err, acc) {
+  withCallback(Account.findById(aid), function (err, acc) {
     if (err) {
       return done(err);
     }
@@ -149,14 +150,14 @@ function clearPlayerLink(player, done) {
         acc.LinkedPlayerIds.pull(player._id);
       }
       acc.set('LinkedPlayerId', null);
-      return acc.save(function (e2) {
+      return withCallback(acc.save(), function (e2) {
         if (e2) {
           return done(e2);
         }
-        return player.save(done);
+        return withCallback(player.save(), done);
       });
     }
-    return player.save(done);
+    return withCallback(player.save(), done);
   });
 }
 
@@ -172,7 +173,7 @@ function reconcileAccountLinkedPlayerIds(accountMongoId, desiredIds, done) {
   if (!Array.isArray(desiredIds)) {
     return done(new Error('LinkedPlayerIds must be an array'));
   }
-  return Account.findById(new ObjectId(String(accountMongoId)), function (e, account) {
+  return withCallback(Account.findById(new ObjectId(String(accountMongoId))), function (e, account) {
     if (e) {
       return done(e);
     }

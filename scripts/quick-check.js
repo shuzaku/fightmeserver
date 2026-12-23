@@ -7,7 +7,7 @@ const dbUsername = process.env.DB_USERNAME;
 const dbPassword = process.env.DB_PASSWORD;
 const connectionString = `mongodb+srv://${dbUsername}:${dbPassword}@cluster0.vdh52.mongodb.net/Fighters-Edge?retryWrites=true&w=majority`;
 
-mongoose.connect(connectionString, { useNewUrlParser: true, useUnifiedTopology: true });
+mongoose.connect(connectionString);
 
 async function quickCheck() {
     try {
@@ -18,7 +18,7 @@ async function quickCheck() {
         console.log('Total combo-clips:', clipCount);
 
         // Check combos with this character
-        const combos = await Combo.find({ CharacterId: mongoose.Types.ObjectId(characterId) }).limit(5);
+        const combos = await Combo.find({ CharacterId: new mongoose.Types.ObjectId(characterId) }).limit(5);
         console.log('Combos for character:', combos.length);
 
         if (combos.length > 0) {

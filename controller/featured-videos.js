@@ -3,6 +3,7 @@ var featuredVideosService = require("../service/featured-videos-service");
 var mongoose = require('mongoose');
 var ObjectId = mongoose.Types.ObjectId;
 var { parseLimit, parseSkip, parseSortWithDirection } = require("../utils/query-utils");
+var withCallback = require('../utils/with-callback');
 
   function getFeaturedVideo(req, res) {
     var limit = parseLimit(req, 20, 100);
@@ -45,7 +46,7 @@ var { parseLimit, parseSkip, parseSortWithDirection } = require("../utils/query-
       queryBuilder = queryBuilder.limit(limit);
     }
 
-    queryBuilder.exec(function (error, video) {
+    withCallback(queryBuilder.exec(), function (error, video) {
       if (error) { 
         return res.status(500).send({ error: 'Error fetching featured videos' });
       }

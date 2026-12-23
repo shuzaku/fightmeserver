@@ -1,15 +1,16 @@
 var Tag = require("../models/tags");
+var withCallback = require('../utils/with-callback');
 
 // Fetch all Tags
 function getTags() {
     return new Promise((resolve, reject) => {
-        Tag.find({}, 'TagName', function (error, tags) {
+        withCallback(Tag.find({}, 'TagName').sort({_id: -1}), function (error, tags) {
             if (error) {
                 reject(error);
             } else {
                 resolve({tags: tags});
             }
-        }).sort({_id: -1});
+        });
     });
 }
 
@@ -20,7 +21,7 @@ function addTag(tagData) {
             TagName: tagData.TagName
         });
 
-        new_tag.save(function (error) {
+        withCallback(new_tag.save(), function (error) {
             if (error) {
                 reject(error);
             } else {

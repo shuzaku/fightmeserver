@@ -3,7 +3,8 @@ const escapeRegex = require('../utils/escape-regex');
 var TournamentEntrant = require("../models/tournament-entrants");
 var TournamentSet = require("../models/tournament-sets");
 var TournamentStanding = require("../models/tournament-standings");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 function toObjectId(val, fieldLabel) {
     if (val == null || val === '') return undefined;
@@ -69,7 +70,7 @@ function addTournament(tournamentData) {
 
             var new_tournament = new Tournament(doc);
 
-            new_tournament.save(function (error, tournament) {
+            withCallback(new_tournament.save(), function (error, tournament) {
                 if (error) {
                     reject(error);
                 } else {
@@ -100,33 +101,33 @@ var TOURNAMENT_DETAIL_FIELDS = TOURNAMENT_FIELDS + ' LogoUrl '
 // Fetch all tournaments
 function getTournaments() {
     return new Promise((resolve, reject) => {
-        Tournament.find({}, TOURNAMENT_FIELDS, function (error, tournaments) {
+        withCallback(Tournament.find({}, TOURNAMENT_FIELDS).sort({EventDate: 1}), function (error, tournaments) {
             if (error) {
                 reject(error);
             } else {
                 resolve({tournaments: tournaments});
             }
-        }).sort({EventDate: 1});
+        });
     });
 }
 
 // Fetch completed tournaments
 function getCompletedTournaments() {
     return new Promise((resolve, reject) => {
-        Tournament.find({IsFinished: true}, TOURNAMENT_FIELDS, function (error, tournaments) {
+        withCallback(Tournament.find({IsFinished: true}, TOURNAMENT_FIELDS).sort({EventDate: 1}), function (error, tournaments) {
             if (error) {
                 reject(error);
             } else {
                 resolve({tournaments: tournaments});
             }
-        }).sort({EventDate: 1});
+        });
     });
 }
 
 // Fetch single tournament
 function getTournament(tournamentId) {
     return new Promise((resolve, reject) => {
-        Tournament.findById(tournamentId, TOURNAMENT_DETAIL_FIELDS, function (error, tournament) {
+        withCallback(Tournament.findById(tournamentId, TOURNAMENT_DETAIL_FIELDS), function (error, tournament) {
             if (error) {
                 reject(error);
             } else {
@@ -143,7 +144,7 @@ function updateTournament(tournamentId, tournamentData) {
         // the admin editor also writes the ingestion fields (GameId,
         // LiquipediaUrl, StartggEventId, SyncStatus, ...), which aren't in that
         // list, and saving a projected doc leaves them unloaded.
-        Tournament.findById(tournamentId, function (error, tournament) {
+        withCallback(Tournament.findById(tournamentId), function (error, tournament) {
             if (error) {
                 reject(error);
                 return;
@@ -234,7 +235,7 @@ function updateTournament(tournamentId, tournamentData) {
                 }
             }
 
-            tournament.save(function (err) {
+            withCallback(tournament.save(), function (err) {
                 if (err) {
                     reject(err);
                 } else {
@@ -251,9 +252,9 @@ function updateTournament(tournamentId, tournamentData) {
 // Delete a tournament
 function deleteTournament(tournamentId) {
     return new Promise((resolve, reject) => {
-        Tournament.remove({
+        withCallback(Tournament.deleteOne({
             _id: tournamentId
-        }, function (err, tournament) {
+        }), function (err, tournament) {
             if (err) {
                 reject(err);
             } else {
@@ -280,7 +281,7 @@ function queryTournament(queryParams) {
         for (var i = 0; i < names.length; i++) {
             var query = {};
             if (names[i] === ('Id')) {
-                query = {'_id': ObjectId(values[i])};
+                query = {'_id': new ObjectId(values[i])};
                 queries.push(query);
             } else if (values[i].toLowerCase() === "true" || values[i].toLowerCase() === "false") {
                 query[names[i]] = values[i].toLowerCase() === "true" ? true : false;
@@ -292,13 +293,13 @@ function queryTournament(queryParams) {
         }
 
         function runFind(q) {
-            Tournament.find(q, TOURNAMENT_FIELDS, function (error, tournaments) {
+            withCallback(Tournament.find(q, TOURNAMENT_FIELDS).sort(sortParameter), function (error, tournaments) {
                 if (error) {
                     reject(error);
                 } else {
                     resolve({tournaments: tournaments});
                 }
-            }).sort(sortParameter);
+            });
         }
 
         if (queries.length > 1) {
@@ -408,18 +409,18 @@ function searchTournaments(queryParams) {
             sortParameter[sortProperty] = sortDirection;
 
             function runQuery() {
-                Tournament.countDocuments(filter, function (countErr, total) {
+                withCallback(Tournament.countDocuments(filter), function (countErr, total) {
                     if (countErr) {
                         reject(countErr);
                         return;
                     }
 
-                    Tournament.find(filter, SEARCH_FIELDS)
+                    withCallback(Tournament.find(filter, SEARCH_FIELDS)
                         .populate(GAME_POPULATE)
                         .sort(sortParameter)
                         .skip(skip)
                         .limit(limit)
-                        .exec(function (error, tournaments) {
+                        .exec(), function (error, tournaments) {
                             if (error) {
                                 reject(error);
                             } else {
@@ -460,7 +461,7 @@ function searchTournaments(queryParams) {
                     return;
                 }
 
-                idSources[index].distinct('TournamentId', {}, function (distinctErr, ids) {
+                withCallback(idSources[index].distinct('TournamentId', {}), function (distinctErr, ids) {
                     if (distinctErr) {
                         reject(distinctErr);
                         return;
@@ -492,9 +493,9 @@ function getTournamentResults(tournamentId, options) {
             return;
         }
 
-        Tournament.findById(tId, SEARCH_FIELDS)
+        withCallback(Tournament.findById(tId, SEARCH_FIELDS)
             .populate(GAME_POPULATE)
-            .exec(function (tErr, tournament) {
+            .exec(), function (tErr, tournament) {
                 if (tErr) {
                     reject(tErr);
                     return;
@@ -504,18 +505,18 @@ function getTournamentResults(tournamentId, options) {
                     return;
                 }
 
-                TournamentStanding.find({ TournamentId: tId })
+                withCallback(TournamentStanding.find({ TournamentId: tId })
                     .sort({ Placement: 1 })
                     .limit(topN)
                     .populate('PlayerId', 'Name ImageUrl Slug')
                     .populate('EntrantId', 'RawName Seed')
-                    .exec(function (sErr, standings) {
+                    .exec(), function (sErr, standings) {
                         if (sErr) {
                             reject(sErr);
                             return;
                         }
 
-                        TournamentSet.find({ TournamentId: tId })
+                        withCallback(TournamentSet.find({ TournamentId: tId })
                             .sort({ CompletedAt: 1 })
                             // Nested-populate the matched player so bracket
                             // entrants can link to their player page, the same
@@ -532,7 +533,7 @@ function getTournamentResults(tournamentId, options) {
                                 populate: { path: 'PlayerId', select: 'Name Slug' }
                             })
                             .populate('WinnerEntrantId', 'RawName')
-                            .exec(function (setErr, sets) {
+                            .exec(), function (setErr, sets) {
                                 if (setErr) {
                                     reject(setErr);
                                     return;

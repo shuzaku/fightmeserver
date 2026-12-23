@@ -16,7 +16,8 @@
 
 var Match = require('../models/matches');
 var Accounts = require('../models/accounts');
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 function safeObjectId(value) {
     if (!value || value === 'null' || value === 'undefined' || value === '') {
@@ -24,7 +25,7 @@ function safeObjectId(value) {
     }
     try {
         if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
-            return ObjectId(value);
+            return new ObjectId(value);
         }
         return null;
     } catch (err) {
@@ -150,7 +151,7 @@ function createMatch(req, res) {
             Tags: Array.isArray(req.body.Tags) ? req.body.Tags : [],
         });
 
-        newMatch.save(function (error, match) {
+        withCallback(newMatch.save(), function (error, match) {
             if (error) {
                 console.error('[autostream] createMatch save failed:', error);
                 return res.status(500).send({

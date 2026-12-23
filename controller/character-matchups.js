@@ -1,5 +1,6 @@
 var CharacterMatchups = require("../models/character-matchups");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 // Add new game
 function addCharacterMatchup(req, res) {
@@ -19,12 +20,12 @@ function addCharacterMatchup(req, res) {
 
 function getMatchup(characterId, opposingCharacterId){
   return new Promise((resolve, reject) => {
-    CharacterMatchups.find({
+    withCallback(CharacterMatchups.find({
       '$and': [
-        {"CharacterId": ObjectId(characterId) } , 
-        {"OpposingCharacterId": ObjectId(opposingCharacterId) }
+        {"CharacterId": new ObjectId(characterId) } , 
+        {"OpposingCharacterId": new ObjectId(opposingCharacterId) }
       ]
-    }, function (error, matchups) {
+    }), function (error, matchups) {
       if (error) { console.error(error); reject()}
       resolve(matchups[0]);
     })
@@ -33,14 +34,14 @@ function getMatchup(characterId, opposingCharacterId){
 
 function postCharacterMatchup(matchup){
   var new_matchup = new CharacterMatchups({
-    CharacterId: ObjectId(matchup.characterId),
-    OpposingCharacterId: ObjectId(matchup.opposingCharacterId),
+    CharacterId: new ObjectId(matchup.characterId),
+    OpposingCharacterId: new ObjectId(matchup.opposingCharacterId),
     Title: matchup.title,
     Class: matchup.class,
     Value: matchup.value,
   })
 
-  new_matchup.save(function (error) {
+  withCallback(new_matchup.save(), function (error) {
     if (error) {
       console.log(error)
     } else {
@@ -50,12 +51,12 @@ function postCharacterMatchup(matchup){
 }
 
 function patchCharacterMatchup(matchupId, matchup){
-  CharacterMatchups.findById(matchupId, 'Title Class Value', function (error, characterMatchup) {
+  withCallback(CharacterMatchups.findById(matchupId, 'Title Class Value'), function (error, characterMatchup) {
     characterMatchup.Title = matchup.title;
     characterMatchup.Class = matchup.class;
     characterMatchup.Value = matchup.value;
 
-    characterMatchup.save(function (error, matchup) {
+    withCallback(characterMatchup.save(), function (error, matchup) {
       if (error) {
         console.log(error)
       }
@@ -66,12 +67,12 @@ function patchCharacterMatchup(matchupId, matchup){
 function queryCharacterMatchup(req, res){
   var characterId = req.query.characterId;
   var opposingCharacterId = req.query.opposingCharacterId;
-  CharacterMatchups.find({
+  withCallback(CharacterMatchups.find({
     '$and': [
-      {"CharacterId": ObjectId(characterId) } , 
-      {"OpposingCharacterId": ObjectId(opposingCharacterId) }
+      {"CharacterId": new ObjectId(characterId) } , 
+      {"OpposingCharacterId": new ObjectId(opposingCharacterId) }
     ]
-  }, function (error, matchups) {
+  }), function (error, matchups) {
     if (error) { console.error(error); reject()}
     res.send({
       matchups: matchups

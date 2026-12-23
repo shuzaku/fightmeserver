@@ -6,7 +6,8 @@ var Character = require("../models/characters");
 var Account = require("../models/accounts");
 var ComboClip = require("../models/combo-clips");
 var creatorResolve = require("./creator-resolve-service");
-var ObjectId = require('mongodb').ObjectId;
+var ObjectId = require('mongoose').Types.ObjectId;
+var withCallback = require('../utils/with-callback');
 
 async function ensureContentCreatorId(videoValidateData) {
     if (videoValidateData.ContentCreatorId) {
@@ -53,7 +54,7 @@ function addVideoValidate(videoValidateData) {
                         Combos: [comboData] // Single combo per validateVideo record
                     });
 
-                    new_video_validate.save(function (error) {
+                    withCallback(new_video_validate.save(), function (error) {
                         if (error) {
                             rejectCombo(error);
                         } else {
@@ -96,7 +97,7 @@ function addVideoValidate(videoValidateData) {
                 Combos: data.Combos
             });
 
-            new_video_validate.save(function (error) {
+            withCallback(new_video_validate.save(), function (error) {
                 if (error) {
                     reject(error);
                 } else {
@@ -332,7 +333,7 @@ function approveVideoValidate(videoValidateId, status) {
                             UpdatedBy: videoValidate.UpdatedBy
                         });
 
-                        newComboClip.save(function (err) {
+                        withCallback(newComboClip.save(), function (err) {
                             if (err) { rejectCombo(err); }
                             else { resolveCombo(newComboClip._id); }
                         });
@@ -364,7 +365,7 @@ function approveVideoValidate(videoValidateId, status) {
                 EndTime: videoValidate.EndTime
             });
 
-            newMatch.save(function (matchError) {
+            withCallback(newMatch.save(), function (matchError) {
                 if (matchError) { reject(matchError); return; }
 
                 VideoValidate.findByIdAndDelete(videoValidateId).then(function () {
