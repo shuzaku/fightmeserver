@@ -43,6 +43,17 @@ async function requireFirebaseAuth(req, res, next) {
     }
 }
 
+// Runs after requireFirebaseAuth. Anyone can sign up with an address they don't
+// own, so a login only counts as that person once the address is verified.
+function requireVerifiedEmail(req, res, next) {
+    if (req.firebaseUser.email_verified === true) return next();
+    return res.status(403).json({
+        success: false,
+        code: 'email_unverified',
+        message: 'Please verify your email address first.',
+    });
+}
+
 async function requireDeviceToken(req, res, next) {
     const token = extractBearer(req);
     if (!token) {
@@ -90,6 +101,7 @@ async function requireDeviceToken(req, res, next) {
 
 module.exports = {
     requireFirebaseAuth,
+    requireVerifiedEmail,
     requireDeviceToken,
     hashToken,
 };

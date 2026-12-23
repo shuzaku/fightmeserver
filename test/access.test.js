@@ -44,6 +44,7 @@ Accounts.findOne = ({ Uid }) =>
 for (const [file, field] of [
     ['collections', 'OwnerId'], ['gameplans', 'OwnerId'],
     ['match-logs', 'AuthorId'], ['match-notes', 'AuthorId'], ['notes', 'AuthorId'],
+    ['players', 'AccountId'],
 ]) {
     require(`../models/${file}`).findById = (docId) =>
         query(docId === DOC ? { _id: DOC, [field]: USER._id }
@@ -93,13 +94,14 @@ const USER_WRITES = [
     'POST /notes', 'POST /match-notes', 'POST /match-notes/:id/like',
     'POST /match-notes/:id/report', 'POST /matchLogs', 'POST /collections',
     'POST /gameplans', 'POST /tier-lists', 'POST /tier-lists/:id/like',
+    'POST /player-link-requests',
 ];
 const OWNER_WRITES = [
     'PUT /notes/:id', 'DELETE /notes/:id', 'PUT /match-notes/:id', 'DELETE /match-notes/:id',
     'PUT /matchLogs/:id', 'DELETE /matchLogs/:id', 'PUT /collections/:id',
-    'PUT /gameplans/:id', 'DELETE /gameplans/:id',
+    'PUT /gameplans/:id', 'DELETE /gameplans/:id', 'DELETE /players/:id/account',
 ];
-const SPECIAL = ['POST /accounts', 'PUT /accounts/:id', 'POST /tier-lists/:id/view'];
+const SPECIAL = ['DELETE /player-link-requests/:id', 'POST /accounts', 'PUT /accounts/:id', 'POST /tier-lists/:id/view'];
 const key = (r) => `${r.method} ${r.path}`;
 
 test('every rule names a real route', () => {
@@ -241,9 +243,37 @@ test('gameplans are visible to their owner unless public', async () => {
     assert.deepEqual(filter.$or, [{ IsPublic: true }, { OwnerId: OTHER._id }]);
 });
 
+test('link requests are always for the caller, and only admins decide', async () => {
+    const claim = { AccountId: OTHER._id, PlayerId: DOC };
+    assert.equal((await call('POST', '/player-link-requests', 'user', claim)).data.body.AccountId, USER._id);
+    const asOther = `accountId=${OTHER._id}&playerId=${DOC}`;
+    const got = await call('GET', `/player-link-requests?${asOther}`, 'user');
+    assert.equal(got.data.query.accountId, USER._id);
+    const cancel = await call('DELETE', `/player-link-requests/${DOC}?${asOther}`, 'user');
+    assert.equal(cancel.data.query.accountId, USER._id);
+    assert.equal((await call('GET', `/player-link-requests?${asOther}`)).status, 401);
+
+    for (const q of ['status=pending', 'status[]=pending']) {
+        assert.equal((await call('GET', `/player-link-requests?${q}`, 'user')).status, 403);
+        assert.equal((await call('GET', `/player-link-requests?${q}`, 'admin')).data.reached, true);
+    }
+    for (const p of [`/player-link-requests/${DOC}/approve`, `/player-link-requests/${DOC}/reject`, `/players/${DOC}/account`]) {
+        assert.equal((await call('PUT', p, 'user', claim)).status, 403, p);
+        assert.equal((await call('PUT', p, 'admin', claim)).data.reached, true, p);
+    }
+});
+
+test('authorizing a device needs a verified email, and self-linking is gone', async () => {
+    const res = await call('POST', '/auth/device/authorize', 'unverified');
+    assert.deepEqual([res.status, res.data.code], [403, 'email_unverified']);
+    assert.equal((await call('POST', '/auth/device/authorize', 'user')).data.reached, true);
+    assert.ok(!table.some((r) => r.path === '/auth/linkedPlayer'));
+    assert.equal((await call('PUT', '/auth/linkedPlayer', 'user', { playerId: DOC })).status, 404);
+});
+
 test('other reads and tier list views stay public', async () => {
     const guarded = ['/accounts/:id', '/matchLogs', '/matchLogQuery', '/matchLogs/:id', '/video-validate',
-        '/notes', '/noteQuery', '/notes/:id', '/gameplans/:id'];
+        '/notes', '/noteQuery', '/notes/:id', '/gameplans/:id', '/player-link-requests'];
     const reads = table.filter((r) => r.method === 'GET' && !ownAuth(r) && !guarded.includes(r.path));
     assert.ok(reads.length > 60);
     for (const r of reads) {

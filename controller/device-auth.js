@@ -76,25 +76,9 @@ async function getSession(req, res) {
     }
 }
 
-// PUT /auth/linkedPlayer
-// Body: { playerId: string | null }
-// Lets a logged-in user associate a Players doc with their account.
-async function linkPlayer(req, res) {
-    try {
-        const { uid } = req.firebaseUser;
-        const { playerId } = req.body || {};
-        const result = await deviceAuthService.linkPlayer(uid, playerId || null);
-        res.send(result);
-    } catch (err) {
-        console.error('[device-auth] linkPlayer failed:', err);
-        res.status(500).send({ success: false, error: err.message });
-    }
-}
-
 module.exports = {
     authorizeDevice,
     listDevices,
     revokeDevice,
     getSession,
-    linkPlayer,
 };

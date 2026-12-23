@@ -13,13 +13,14 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Accounts = require('../models/accounts');
-const { requireFirebaseAuth } = require('../utils/auth-middleware');
+const { requireFirebaseAuth, requireVerifiedEmail } = require('../utils/auth-middleware');
 
 const Collections = require('../models/collections');
 const Gameplans = require('../models/gameplans');
 const MatchLogs = require('../models/match-logs');
 const MatchNotes = require('../models/match-notes');
 const Notes = require('../models/notes');
+const Players = require('../models/players');
 
 const ADMIN = 'admin';
 
@@ -49,9 +50,6 @@ function runChecks(checks, req, res, next) {
 const anyone = [];
 
 const loadAccount = safely(async (req, res, next) => {
-    if (!req.firebaseUser.email_verified) {
-        return deny(res, 403, 'email_unverified', 'Please verify your email address first.');
-    }
     req.account = await Accounts.findOne({ Uid: req.firebaseUser.uid })
         .select('_id Uid AccountType DisplayName')
         .lean();
@@ -61,7 +59,7 @@ const loadAccount = safely(async (req, res, next) => {
     next();
 });
 
-const signedIn = [requireFirebaseAuth, loadAccount];
+const signedIn = [requireFirebaseAuth, requireVerifiedEmail, loadAccount];
 
 const admin = [
     ...signedIn,
@@ -157,6 +155,19 @@ const ownNotesOnly = [
     },
 ];
 
+// Link requests are looked up and cancelled by account, so that account is
+// always the caller. The review queue includes email addresses: admins only.
+const ownLinkRequests = [
+    ...signedIn,
+    (req, res, next) => {
+        if (req.method === 'GET' && req.query.status) {
+            return isAdmin(req) ? next() : deny(res, 403, 'admin_only', 'Only admins can do that.');
+        }
+        req.query.accountId = callerId(req);
+        next();
+    },
+];
+
 // Identifies the caller if they sent a login, and lets them through if not.
 const maybeSignedIn = safely((req, res, next) =>
     req.headers.authorization ? runChecks(signedIn, req, res, next) : next());
@@ -239,6 +250,13 @@ rule('delete', '/gameplans/:id', ownerOrAdmin(Gameplans, 'OwnerId'));
 rule('post', '/tier-lists', signedIn, stamp('OwnerId'), strip('_id', 'Views', 'Likes'));
 rule('post', '/tier-lists/:id/like', signedIn, stamp('userId'));
 rule('post', '/tier-lists/:id/view', anyone);
+
+// Player profile links. Approving, rejecting and linking directly are left to
+// the admin-only default below.
+rule('get', '/player-link-requests', ownLinkRequests);
+rule('post', '/player-link-requests', signedIn, stamp('AccountId'));
+rule('delete', '/player-link-requests/:id', ownLinkRequests);
+rule('delete', '/players/:id/account', ownerOrAdmin(Players, 'AccountId'));
 
 // Everything else that writes is admin-only.
 const READS = ['GET', 'HEAD', 'OPTIONS'];

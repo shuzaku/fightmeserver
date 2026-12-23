@@ -95,12 +95,15 @@ async function getSession(account) {
         .populate('LinkedPlayerId', 'Name Slug ImageUrl')
         .populate('LinkedPlayerIds', 'Name Slug ImageUrl');
 
-    const linkedPlayer = populated?.LinkedPlayerId
+    // Approved links are stored in LinkedPlayerIds; the single field is legacy.
+    // Standard accounts only read `linkedPlayer`, so fall back to the first.
+    const primary = populated?.LinkedPlayerId || populated?.LinkedPlayerIds?.[0];
+    const linkedPlayer = primary
         ? {
-            id: populated.LinkedPlayerId._id.toString(),
-            name: populated.LinkedPlayerId.Name,
-            slug: populated.LinkedPlayerId.Slug,
-            imageUrl: populated.LinkedPlayerId.ImageUrl,
+            id: primary._id.toString(),
+            name: primary.Name,
+            slug: primary.Slug,
+            imageUrl: primary.ImageUrl,
         }
         : null;
 
@@ -125,19 +128,9 @@ async function getSession(account) {
     };
 }
 
-async function linkPlayer(firebaseUid, playerId) {
-    const account = await Accounts.findOne({ Uid: firebaseUid });
-    if (!account) throw new Error('Account not found');
-
-    account.LinkedPlayerId = playerId || null;
-    await account.save();
-    return { success: true, linkedPlayerId: playerId || null };
-}
-
 module.exports = {
     authorizeDevice,
     listDevices,
     revokeDevice,
     getSession,
-    linkPlayer,
 };

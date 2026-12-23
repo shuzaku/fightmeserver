@@ -238,7 +238,33 @@ function setLinkByAccountId(linkedPlayerId, accountMongoId, done) {
   return setLinkByPlayerId(String(linkedPlayerId), String(accountMongoId), done);
 }
 
+/**
+ * The account already holding this player, or null. Checks the accounts as well
+ * as the player, because older links were only written to the account.
+ */
+async function findHolder(playerId) {
+  const pOid = new ObjectId(String(playerId));
+  const player = await Player.findById(pOid).select('AccountId').lean();
+  if (player && player.AccountId) {
+    return player.AccountId;
+  }
+  const account = await Account.findOne({
+    $or: [{ LinkedPlayerIds: pOid }, { LinkedPlayerId: pOid }],
+  }).select('_id').lean();
+  return account ? account._id : null;
+}
+
+/** Removes this player's link from the player and from every account. */
+async function unlinkPlayer(playerId) {
+  const pOid = new ObjectId(String(playerId));
+  await Account.updateMany({ LinkedPlayerIds: pOid }, { $pull: { LinkedPlayerIds: pOid } });
+  await Account.updateMany({ LinkedPlayerId: pOid }, { $set: { LinkedPlayerId: null } });
+  await Player.updateOne({ _id: pOid }, { $set: { AccountId: null } });
+}
+
 module.exports = {
+  findHolder: findHolder,
+  unlinkPlayer: unlinkPlayer,
   setLinkByPlayerId: setLinkByPlayerId,
   setLinkByAccountId: setLinkByAccountId,
   reconcileAccountLinkedPlayerIds: reconcileAccountLinkedPlayerIds,
