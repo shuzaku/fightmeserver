@@ -19,6 +19,7 @@ const Match      = require('../models/matches');
 const Player     = require('../models/players');
 const Character  = require('../models/characters');
 const Tournament = require('../models/tournaments');
+const escapeRegex = require('../utils/escape-regex');
 
 // ── Bot user-agent detection ─────────────────────────────────────────────────
 const BOT_UA_RE = /discordbot|twitterbot|facebookexternalhit|linkedinbot|slackbot|telegrambot|whatsapp|pinterest|redditbot|googlebot|bingbot|applebot|vkshare|w3c_validator/i;
@@ -173,10 +174,15 @@ async function fetchPlayerMeta(id, slugUrl) {
     };
 }
 
-async function fetchPlayerMetaBySlug(slug) {
-    const player = await Player.findOne({ Slug: slug });
+async function fetchPlayerMetaBySlug(param) {
+    // req.path is still URL-encoded, and the sitemap lowercases slugs that
+    // are stored with capitals.
+    const slug = decodeURIComponent(param);
+    const player = await Player.findOne({ Slug: slug })
+        || await Player.findOne({ Slug: new RegExp(`^${escapeRegex(slug)}$`, 'i') });
     if (!player) return null;
-    return fetchPlayerMeta(player._id.toString(), `${SITE_URL}/p/${slug}`);
+    const url = `${SITE_URL}/p/${encodeURIComponent(slug.toLowerCase())}`;
+    return fetchPlayerMeta(player._id.toString(), url);
 }
 
 async function fetchCharacterMeta(id) {
