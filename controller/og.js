@@ -5,6 +5,7 @@ const Character = require('../models/characters');
 const Tournament = require('../models/tournaments');
 const { ObjectId } = require('mongoose').Types;
 const loadFonts = require('../utils/og-fonts');
+const { drawable } = loadFonts;
 
 // ── Lazy cache ──────────────────────────────────────────────────────────────
 const _cache = { satori: null };
@@ -118,8 +119,8 @@ async function matchOg(req, res) {
 
         if (!m) return res.status(404).send('Match not found');
 
-        const p1    = m.Team1Player[0]?.Name  || 'Player 1';
-        const p2    = m.Team2Player[0]?.Name  || 'Player 2';
+        const p1    = drawable(m.Team1Player[0]?.Name || 'Player 1');
+        const p2    = drawable(m.Team2Player[0]?.Name || 'Player 2');
         const c1    = m.Team1Chars[0]?.Name   || '';
         const c2    = m.Team2Chars[0]?.Name   || '';
         const c1img = m.Team1Chars[0]?.AvatarUrl || null;
@@ -170,7 +171,7 @@ async function playerOg(req, res) {
             div({ display: 'flex', flex: 1, alignItems: 'center', gap: '52px' }, [
                 avatar(player.ImageUrl, 160, 'rgba(62,180,137,0.6)'),
                 div({ display: 'flex', flexDirection: 'column' }, [
-                    div({ fontSize: '52px', fontWeight: 700, color: WHITE, lineHeight: '1.1', maxWidth: '680px' }, player.Name),
+                    div({ fontSize: '52px', fontWeight: 700, color: WHITE, lineHeight: '1.1', maxWidth: '680px' }, drawable(player.Name)),
                     div({ marginTop: '16px', fontSize: '22px', fontWeight: 400, color: WHITE60 }, `${matchCount.toLocaleString()} matches indexed`),
                     div({ marginTop: '24px', display: 'flex' }, [
                         div({
@@ -245,8 +246,9 @@ async function tournamentOg(req, res) {
         if (!tournament) return res.status(404).send('Tournament not found');
 
         const games = (tournament.GameList || []).map((g) => g.Title).filter(Boolean);
+        // Event dates are stored as midnight UTC.
         const dateStr = tournament.EventDate
-            ? new Date(tournament.EventDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+            ? new Date(tournament.EventDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
             : null;
 
         const element = card([

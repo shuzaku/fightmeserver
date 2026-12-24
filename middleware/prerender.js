@@ -213,7 +213,7 @@ async function fetchTournamentMeta(id) {
 
     const games   = (t.GameList || []).map((g) => g.Title).filter(Boolean);
     const dateStr = t.EventDate
-        ? new Date(t.EventDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+        ? new Date(t.EventDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
         : null;
 
     const title = `${t.Name} | Fighters Edge`;
