@@ -8,6 +8,7 @@ var TournamentMatch = require("../models/tournament-matches");
 var TournamentEntrant = require("../models/tournament-entrants");
 var TournamentStanding = require("../models/tournament-standings");
 var PlayerRating = require("../models/player-ratings");
+var linkService = require("./player-account-link-service");
 var { parseLimit, parseSkip, parseSort, parseSortWithDirection } = require("../utils/query-utils");
 var withCallback = require('../utils/with-callback');
 
@@ -392,6 +393,9 @@ async function mergePlayers(player1Id, player2Id) {
     if (!from) throw new Error('Player to merge from was not found: ' + player1Id);
     if (!to) throw new Error('Player to merge into was not found: ' + player2Id);
 
+    // Before anything changes: refuse a merge that would cost someone their link.
+    await linkService.checkMerge(fromId, toId);
+
     // A rating is unique per (PlayerId, GameId) — if both players hold one for
     // the same game the repoint would violate that index. Drop the merged-away
     // player's copy; the surviving record's rating is the one with history.
@@ -433,6 +437,8 @@ async function mergePlayers(player1Id, player2Id) {
         }
     }
 
+    var accounts = await linkService.movePlayer(fromId, toId);
+
     await Player.deleteOne({ _id: fromId });
 
     return {
@@ -442,6 +448,8 @@ async function mergePlayers(player1Id, player2Id) {
         mergedInto: { id: String(toId), name: to.Name },
         referencesMoved: moved,
         duplicateRatingsDropped: duplicateRatings,
+        accountLinkMoved: accounts.linkMoved,
+        followsMoved: accounts.followsMoved,
     };
 }
 

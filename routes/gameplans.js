@@ -13,6 +13,7 @@ router.post('/gameplans', async (req, res) => {
     const gameplan = new Gameplans({
       Name: req.body.Name,
       CharacterId: req.body.CharacterId,
+      Character2Id: req.body.Character2Id || undefined,
       GameId: req.body.GameId,
       OwnerId: req.body.OwnerId,
       Nodes: req.body.Nodes || [],
@@ -85,7 +86,7 @@ router.put('/gameplans/:id', async (req, res) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const allowed = ['Name', 'Nodes', 'Edges', 'Viewport', 'IsPublic'];
+    const allowed = ['Name', 'CharacterId', 'Character2Id', 'GameId', 'Nodes', 'Edges', 'Viewport', 'IsPublic'];
     allowed.forEach((key) => {
       if (req.body[key] !== undefined) gameplan[key] = req.body[key];
     });

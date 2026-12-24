@@ -11,6 +11,11 @@ var NodeSchema = new Schema({
   y: { type: Number, default: 0 },
   note: { type: String },
   type: { type: String },
+  // Which side a move belongs to: 1 or 2.
+  player: { type: Number },
+  // Input icons.
+  notation: { type: String },
+  label: { type: String },
   text: { type: String },
   color: { type: String },
 }, { _id: false });

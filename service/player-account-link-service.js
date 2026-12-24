@@ -1,5 +1,6 @@
 var Account = require('../models/accounts');
 var Player = require('../models/players');
+var PlayerLinkRequest = require('../models/player-link-requests');
 var mongoose = require('mongoose');
 var withCallback = require('../utils/with-callback');
 var ObjectId = mongoose.Types.ObjectId;
@@ -263,7 +264,65 @@ async function unlinkPlayer(playerId) {
   await Player.updateOne({ _id: pOid }, { $set: { AccountId: null } });
 }
 
+/** Throws when merging these two players would leave one account without its link. */
+async function checkMerge(fromId, toId) {
+  const from = await findHolder(fromId);
+  const to = from && await findHolder(toId);
+  if (to && String(from) !== String(to)) {
+    throw Object.assign(new Error(
+      'These players are linked to two different accounts. Unlink one of them first, then merge.'
+    ), { status: 409 });
+  }
+}
+
+// When an account asked for both players, the request that got furthest stays.
+const REQUEST_RANK = { rejected: 0, pending: 1, approved: 2 };
+
+/** Moves links, link requests and follows from one player to another, for a merge. */
+async function movePlayer(fromId, toId) {
+  const from = new ObjectId(String(fromId));
+  const to = new ObjectId(String(toId));
+
+  const holder = await findHolder(from);
+  if (holder) {
+    // Swapped in place: AutoStream treats the first linked player as the main one.
+    await Account.updateMany(
+      { $and: [{ LinkedPlayerIds: from }, { LinkedPlayerIds: { $ne: to } }] },
+      { $set: { 'LinkedPlayerIds.$[link]': to } },
+      { arrayFilters: [{ link: from }] }
+    );
+    await Account.updateMany({ LinkedPlayerIds: from }, { $pull: { LinkedPlayerIds: from } });
+    await Account.updateMany({ LinkedPlayerId: from }, { $set: { LinkedPlayerId: to } });
+    await Account.updateOne({ _id: holder }, { $addToSet: { LinkedPlayerIds: to } });
+    await Player.updateOne({ _id: to }, { $set: { AccountId: holder } });
+  }
+
+  for (const request of await PlayerLinkRequest.find({ PlayerId: from })) {
+    const other = await PlayerLinkRequest.findOne({ AccountId: request.AccountId, PlayerId: to });
+    if (other && REQUEST_RANK[other.Status] >= REQUEST_RANK[request.Status]) {
+      await PlayerLinkRequest.deleteOne({ _id: request._id });
+      continue;
+    }
+    if (other) await PlayerLinkRequest.deleteOne({ _id: other._id });
+    await PlayerLinkRequest.updateOne({ _id: request._id }, { $set: { PlayerId: to } });
+  }
+
+  const follows = await Account.updateMany(
+    { $and: [{ 'FollowedPlayers.PlayerId': from }, { 'FollowedPlayers.PlayerId': { $ne: to } }] },
+    { $set: { 'FollowedPlayers.$[follow].PlayerId': to } },
+    { arrayFilters: [{ 'follow.PlayerId': from }] }
+  );
+  await Account.updateMany(
+    { 'FollowedPlayers.PlayerId': from },
+    { $pull: { FollowedPlayers: { PlayerId: from } } }
+  );
+
+  return { linkMoved: Boolean(holder), followsMoved: follows.modifiedCount };
+}
+
 module.exports = {
+  checkMerge: checkMerge,
+  movePlayer: movePlayer,
   findHolder: findHolder,
   unlinkPlayer: unlinkPlayer,
   setLinkByPlayerId: setLinkByPlayerId,

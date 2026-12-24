@@ -117,6 +117,7 @@ async function mergePlayers(req, res) {
         const result = await playerService.mergePlayers(req.params.player1Id, req.params.player2Id);
         res.send(result);
     } catch (error) {
+        if (error.status) return res.status(error.status).send({ success: false, message: error.message });
         console.error(error);
         res.status(500).send({
             success: false,
